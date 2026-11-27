@@ -16,7 +16,7 @@ from typing import Optional, Dict
 from pydantic import BaseModel, EmailStr, Field
 
 from app.database import get_db
-from app.config import settings
+from app.config import _is_production, settings
 from app.models import User, Store, UserRole
 from app.utils.password import validate_password_strength
 from app.services import auth_state
@@ -916,6 +916,24 @@ _OTP_GENERIC_RESPONSE = {
 }
 
 
+def _demo_otp_active() -> bool:
+    """Temporary demo OTP bypass — armed only when BOTH gates hold:
+
+      1. settings.enable_demo_otp is explicitly true, AND
+      2. MSG91 SMS is NOT configured (msg91_service.sms_enabled is false).
+
+    The second gate means the bypass switches itself off the moment real SMS is
+    live, regardless of the flag. If either gate is false, only the normal
+    per-user OTP path runs — unchanged.
+    """
+    return bool(
+        not _is_production(settings)
+        and settings.enable_demo_otp
+        and settings.demo_otp_code
+        and not msg91_service.sms_enabled
+    )
+
+
 @router.post("/forgot-password-phone")
 async def forgot_password_phone(
     request: ForgotPasswordPhoneRequest,
@@ -926,8 +944,9 @@ async def forgot_password_phone(
 
     Security:
       - Always returns the SAME generic response (no account-existence enumeration).
-      - The OTP is NEVER returned in the response — it is delivered via SMS gateway.
-        Until a gateway is configured it is only logged server-side.
+      - The OTP is NEVER returned in the response — it is delivered by SMS via
+        MSG91 when configured. If no SMS gateway is configured it is only logged
+        server-side (dev behaviour), exactly as before.
     """
     phone = request.phone.strip().replace(" ", "")
     # Support with or without country code
@@ -945,10 +964,26 @@ async def forgot_password_phone(
     if user:
         otp = f"{secrets.randbelow(1_000_000):06d}"  # 6-digit, cryptographically secure
         await auth_state.store_otp(db, phone[-10:], otp, user.id, expire_minutes=5)
-        # TODO: send via SMS gateway (MSG91 / Twilio). Never return the OTP to the client.
-        logger.info(f"[OTP] Generated OTP for phone ending {phone[-4:]}: {otp}")
+        # Deliver by SMS when MSG91 is configured; never return the OTP to the client.
+        if msg91_service.sms_enabled:
+            try:
+                if not await msg91_service.send_sms_otp(phone, otp):
+                    logger.warning(f"[SMS OTP] MSG91 send failed for phone ending {phone[-4:]}")
+            except Exception as e:
+                # A provider error must never reach the client or change the response.
+                logger.warning(f"[SMS OTP] MSG91 send error: {type(e).__name__}: {e}")
+        else:
+            # No SMS gateway configured — keep the previous log-only behaviour.
+            logger.info(f"[OTP] Generated OTP for phone ending {phone[-4:]}: {otp}")
 
-    return dict(_OTP_GENERIC_RESPONSE)
+    response = dict(_OTP_GENERIC_RESPONSE)
+    # Static per-deployment flag: identical for every phone number, so it cannot
+    # be used to enumerate accounts. demo_otp_hint keeps the magic value in one
+    # place (the backend setting) instead of hardcoding it in the frontend.
+    if _demo_otp_active():
+        response["demo_mode"] = True
+        response["demo_otp_hint"] = settings.demo_otp_code
+    return response
 
 
 @router.post("/verify-otp-reset")
@@ -961,6 +996,37 @@ async def verify_otp_reset(
     validate_password_strength(request.new_password)
 
     phone_key = request.phone[-10:]
+
+    # Temporary demo bypass — ONLY when both gates are armed (see
+    # _demo_otp_active) AND the submitted code matches the configured demo code.
+    # If either gate is false this branch is skipped and the real per-user OTP
+    # path below is the only path, exactly as before.
+    if _demo_otp_active() and hmac.compare_digest(settings.demo_otp_code, request.otp.strip()):
+        phone = request.phone.strip().replace(" ", "")
+        demo_user = None
+        for pv in (phone, f"+91{phone}", phone[-10:]):
+            result = await db.execute(select(User).where(User.phone == pv))
+            demo_user = result.scalar_one_or_none()
+            if demo_user:
+                break
+
+        if not demo_user:
+            # Same shape as a wrong-OTP failure so this does not become an
+            # oracle for whether a phone number is registered.
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid OTP. Please try again."
+            )
+
+        logger.warning(
+            "[DEMO OTP] password reset via demo code for phone ending "
+            f"{phone_key[-4:]} - disable ENABLE_DEMO_OTP once real SMS is configured"
+        )
+        demo_user.password_hash = get_password_hash(request.new_password)
+        demo_user.tokens_valid_after = datetime.utcnow()  # revoke existing sessions
+        await db.commit()
+        await auth_state.delete_otp(db, phone_key)
+        return {"message": "Password reset successfully. You can now login with your new password.", "success": True}
 
     stored = await auth_state.get_otp(db, phone_key)
     if not stored:
@@ -978,8 +1044,7 @@ async def verify_otp_reset(
             detail="Too many attempts. Please request a new OTP."
         )
 
-    # Verify OTP (constant-time compare)
-    import hmac
+    # Verify OTP (constant-time compare) — hmac is imported at module level.
     if not hmac.compare_digest(str(stored["otp"]), request.otp.strip()):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

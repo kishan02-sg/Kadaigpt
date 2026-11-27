@@ -21,6 +21,8 @@ Health: `GET /api/health` (DB status, provider flags), `GET /api/ping`.
 
 ## Architecture
 
+> **Dependencies:** `api/requirements.txt` (colocated with `api/index.py`) — *not* the root `requirements.txt` — is what Vercel installs for the serverless function; keep it (and `backend/requirements.txt`) in sync.
+
 **Single-deployable, serverless.** `api/index.py` is the Vercel entry: it sets `VERCEL=1`, adds `backend/` to `sys.path`, and imports `app.main:app`. `vercel.json` rewrites `/api/*` → `api/index.py` (FastAPI) and everything else → the SPA. FastAPI also serves the built frontend from `frontend/dist` in non-serverless mode. So both API and UI ship together.
 
 **Database is environment-split.** Production = Supabase PostgreSQL via the **Transaction Pooler (port 6543)**; local = SQLite. `app/database.py` resolves the URL, forces IPv4 (Vercel is IPv4-only), and configures the engine. The backend is multi-tenant: nearly every query is scoped by `current_user.store_id`.

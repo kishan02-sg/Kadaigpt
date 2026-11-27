@@ -1,31 +1,11 @@
-# KadaiGPT - Minimal requirements for Vercel serverless
-# Trimmed to stay under 245MB bundle limit
-
-# FastAPI core
-fastapi==0.115.0
-python-multipart==0.0.12
-starlette==0.38.6
-
-# Database (Supabase PostgreSQL)
-sqlalchemy==2.0.36
-asyncpg==0.30.0
-aiosqlite==0.20.0
-
-# Authentication
-python-jose[cryptography]==3.3.0
-passlib[bcrypt]==1.7.4
-bcrypt==4.2.1
-
-# AI (Gemini)
-google-genai==2.18.1
-
-# Utilities
-python-dotenv==1.0.1
-pydantic>=2.10.0
-pydantic-settings>=2.6.1
-email-validator==2.2.0
-httpx==0.28.1
-aiofiles==24.1.0
-
-# Date/Time
-python-dateutil==2.9.0
+# KadaiGPT — root requirements.txt is intentionally a POINTER, not a manifest.
+#
+# Vercel installs dependencies from the file colocated with the function
+# entrypoint:  api/requirements.txt   <-- CANONICAL for the serverless deploy.
+# Local development uses:             backend/requirements.txt
+#
+# The @vercel/python builder resolves api/index.py -> api/requirements.txt and
+# never reads this root file, so it intentionally lists NO packages. Do not add
+# dependencies here; add them to api/requirements.txt AND backend/requirements.txt.
+#
+# Local dev:  pip install -r backend/requirements.txt

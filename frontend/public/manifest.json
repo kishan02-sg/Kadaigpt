@@ -4,8 +4,8 @@
     "description": "AI-Powered POS System for Indian Kirana Stores. Offline-first, multilingual voice commands, WhatsApp integration.",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#0f172a",
-    "theme_color": "#6366f1",
+    "background_color": "#f1f5f2",
+    "theme_color": "#12302a",
     "orientation": "portrait-primary",
     "scope": "/",
     "lang": "en-IN",
@@ -44,22 +44,6 @@
             "sizes": "512x512",
             "type": "image/png",
             "purpose": "any maskable"
-        }
-    ],
-    "screenshots": [
-        {
-            "src": "/icons/screenshot-wide.png",
-            "sizes": "1280x720",
-            "type": "image/png",
-            "form_factor": "wide",
-            "label": "KadaiGPT Dashboard"
-        },
-        {
-            "src": "/icons/screenshot-narrow.png",
-            "sizes": "375x667",
-            "type": "image/png",
-            "form_factor": "narrow",
-            "label": "KadaiGPT Mobile Billing"
         }
     ],
     "shortcuts": [

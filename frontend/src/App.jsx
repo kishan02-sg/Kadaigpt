@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react'
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ShoppingCart, Settings as SettingsIcon, Command, LogOut, Menu, X, Bell, User, ChevronDown, Sun, Moon } from 'lucide-react'
 import MobileNav from './components/MobileNav'
@@ -47,6 +47,7 @@ import './App.css'
 import './styles/mobile.css'
 import './styles/enhancements.css'
 import './styles/ux-rules.css'
+import './styles/workspace.css'
 
 // Initialize error tracking on app load
 errorTracker.init()
@@ -65,6 +66,7 @@ function App() {
     const [currentPage, setCurrentPageState] = useState(getInitialPage)
     const [isOnline, setIsOnline] = useState(navigator.onLine)
     const [toasts, setToasts] = useState([])
+    const nextToastId = useRef(0)
     const [user, setUser] = useState(null)
     const [userRole, setUserRole] = useState(localStorage.getItem('kadai_user_role') || 'owner')
     const [loading, setLoading] = useState(true)
@@ -77,9 +79,17 @@ function App() {
     const [warmupStatus, setWarmupStatus] = useState({ status: 'checking', message: '' })
     const [notifications, setNotifications] = useState([])
 
+    const addToast = useCallback((message, type = 'info') => {
+        const id = ++nextToastId.current
+        setToasts(prev => [...prev, { id, message, type }])
+        setTimeout(() => {
+            setToasts(prev => prev.filter(t => t.id !== id))
+        }, 4000)
+    }, [])
+
     const setCurrentPage = (page) => {
         setCurrentPageState(page)
-        window.location.hash = page
+        if (window.location.hash !== '#' + page) window.location.assign('#' + page)
         setMobileMenuOpen(false)
     }
 
@@ -182,15 +192,7 @@ function App() {
             window.removeEventListener('online', handleOnline)
             window.removeEventListener('offline', handleOffline)
         }
-    }, [])
-
-    const addToast = (message, type = 'info') => {
-        const id = Date.now()
-        setToasts(prev => [...prev, { id, message, type }])
-        setTimeout(() => {
-            setToasts(prev => prev.filter(t => t.id !== id))
-        }, 4000)
-    }
+    }, [addToast])
 
     // Map a backend notification_type to a UI style class
     const mapNotifType = (t) => {
@@ -305,7 +307,7 @@ function App() {
             case 'create-bill': return <CreateBill addToast={addToast} setCurrentPage={setCurrentPage} />
             case 'ocr': return <OCRCapture addToast={addToast} setCurrentPage={setCurrentPage} />
             case 'products': return <Products addToast={addToast} userRole={userRole} />
-            case 'analytics': return <Analytics addToast={addToast} />
+            case 'analytics': return <Analytics addToast={addToast} userRole={userRole} />
             case 'customers': return <Customers addToast={addToast} />
             case 'gst': return <GSTReports addToast={addToast} />
             case 'whatsapp': return <WhatsAppIntegration addToast={addToast} />
@@ -335,7 +337,10 @@ function App() {
     // Navigation — driven by config/roles.js (clean, no if-else chains)
     const roleConfig = getRoleConfig(userRole)
     const navItems = roleConfig.nav
-    const moreItems = roleConfig.moreNav || [] // Owner has More dropdown, staff don't
+    const moreItems = roleConfig.moreNav || []
+
+    const workPage = [...navItems, ...moreItems].find(item => item.id === currentPage)
+    const storeName = localStorage.getItem('kadai_store_name') || 'My Store'
 
     if (loading) {
         return <LoadingScreen status={warmupStatus.status} message={warmupStatus.message} />
@@ -347,7 +352,7 @@ function App() {
     }
 
     return (
-        <div className={`app-layout no-sidebar role-${userRole} ${currentPage === 'create-bill' ? 'page-create-bill' : ''}`}>
+        <div className={`app-layout no-sidebar retail-workspace role-${userRole} ${currentPage === 'create-bill' ? 'page-create-bill' : ''}`}>
             {/* Offline Status Indicator */}
             <OfflineIndicator />
 
@@ -373,52 +378,39 @@ function App() {
                 />
             )}
 
-            {/* TOP NAVBAR - Main Navigation */}
+            <aside className="workspace-sidebar desktop-only" aria-label="Store workspace">
+                <button type="button" className="brand workspace-brand" onClick={() => setCurrentPage(getRoleDefaultPage(userRole))}>
+                    <img src="/icons/icon-96x96.png" alt="" width="36" height="36" />
+                    <span className="brand-name">KadaiGPT</span>
+                </button>
+                <div className="workspace-store">
+                    <span className="workspace-store-mark" aria-hidden="true"><ShoppingCart size={17} /></span>
+                    <div><strong>{storeName}</strong><span>{userRole.replaceAll('_', ' ')}</span></div>
+                </div>
+                <nav className="workspace-nav" aria-label="Primary navigation">
+                    {[...navItems, ...moreItems].map(item => (
+                        <button
+                            key={item.id}
+                            type="button"
+                            className={`nav-link ${currentPage === item.id ? 'active' : ''} ${item.primary ? 'primary' : ''}`}
+                            onClick={() => setCurrentPage(item.id)}
+                            aria-label={item.label}
+                            aria-current={currentPage === item.id ? 'page' : undefined}
+                        >
+                            <item.icon size={18} aria-hidden="true" />
+                            <span>{t(item.labelKey, item.label)}</span>
+                        </button>
+                    ))}
+                </nav>
+            </aside>
+
             <header className="top-navbar">
                 <div className="navbar-left">
-                    <div className="brand" onClick={() => setCurrentPage('dashboard')}>
-                        <div className="brand-icon">
-                            <ShoppingCart size={22} />
-                        </div>
+                    <button type="button" className="brand workspace-brand mobile-only" onClick={() => setCurrentPage(getRoleDefaultPage(userRole))}>
+                        <img src="/icons/icon-96x96.png" alt="" width="34" height="34" />
                         <span className="brand-name">KadaiGPT</span>
-                    </div>
-
-                    {/* Desktop Navigation */}
-                    <nav className="nav-links desktop-only" role="navigation" aria-label="Primary navigation">
-                        {navItems.map(item => (
-                            <button
-                                key={item.id}
-                                className={`nav-link ${currentPage === item.id ? 'active' : ''} ${item.primary ? 'primary' : ''}`}
-                                onClick={() => setCurrentPage(item.id)}
-                                aria-label={item.label}
-                                aria-current={currentPage === item.id ? 'page' : undefined}
-                            >
-                                <item.icon size={18} />
-                                <span>{t(item.labelKey, item.label)}</span>
-                            </button>
-                        ))}
-
-                        {/* More Dropdown — Owner only */}
-                        {moreItems.length > 0 && (
-                        <div className="nav-dropdown">
-                            <button className="nav-link">
-                                More <ChevronDown size={14} />
-                            </button>
-                            <div className="dropdown-menu">
-                                {moreItems.map(item => (
-                                    <button
-                                        key={item.id}
-                                        className="dropdown-item"
-                                        onClick={() => setCurrentPage(item.id)}
-                                    >
-                                        <item.icon size={16} />
-                                        {t(item.labelKey, item.label)}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                        )}
-                    </nav>
+                    </button>
+                    <span className="workspace-page desktop-only">{workPage ? t(workPage.labelKey, workPage.label) : 'KadaiGPT'}</span>
                 </div>
 
                 <div className="navbar-right">
@@ -446,6 +438,8 @@ function App() {
                         <button
                             className={`icon-btn ${notifications.filter(n => !n.read).length > 0 ? 'has-notifications' : ''}`}
                             onClick={() => setShowNotifications(!showNotifications)}
+                            aria-label={t('notifications.title', 'Notifications')}
+                            aria-expanded={showNotifications}
                         >
                             <Bell size={18} />
                             {notifications.filter(n => !n.read).length > 0 && (
@@ -507,7 +501,7 @@ function App() {
                     </div>
 
                     {/* Mobile Menu Toggle */}
-                    <button className="mobile-menu-btn mobile-only" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
+                    <button className="mobile-menu-btn mobile-only" aria-label="Navigation menu" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
                         {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
                     </button>
                 </div>

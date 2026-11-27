@@ -412,6 +412,12 @@ The Vite dev server proxies `/api` requests to `localhost:8000` so the backend a
 4. Set **Output Directory:** `frontend/dist`
 5. Set **Root Directory:** (leave empty or `.`)
 6. Add environment variables (DATABASE_URL, JWT_SECRET_KEY, etc.)
+   - **`ENABLE_DEMO_OTP`** — temporary phone password-reset demo bypass. While
+     it's `true` **and** MSG91 SMS is unconfigured, the reset modal shows a fixed
+     code (`DEMO_OTP_CODE`, default `000000`) that `/auth/verify-otp-reset` accepts.
+     It stops working automatically once MSG91 SMS is configured, but once real
+     SMS is live set **`ENABLE_DEMO_OTP=false`** explicitly in Production (and
+     Preview) — do not rely on the auto-off. Never leave it on with a guessable code.
 7. Deploy
 8. Call `POST https://your-app.vercel.app/api/setup-db` to create tables
 9. Register first user via the app

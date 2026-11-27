@@ -436,7 +436,8 @@
     "chooseDifferent": "వేరే ఫోటోను ఎంచుకోండి",
     "addedToCart": "{{count}} అంశాలు బిల్లుకు జోడించబడ్డాయి",
     "removeItem": "అంశాన్ని తీసివేయండి",
-    "reviewBeforeAdding": "బిల్లుకు జోడించే ముందు అంశాలను సమీక్షించి సవరించండి"
+    "reviewBeforeAdding": "బిల్లుకు జోడించే ముందు అంశాలను సమీక్షించి సవరించండి",
+    "demoWarning": "Demo data — Gemini API key not configured, these items are simulated"
   },
   "storeManager": {
     "title": "నా షాపులు",

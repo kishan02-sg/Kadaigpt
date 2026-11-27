@@ -19,6 +19,8 @@ bcrypt==4.2.1
 
 # AI (Gemini)
 google-genai==2.18.1
+# Image decoding for OCR bill scanning (app/agents/ocr_agent.py)
+pillow
 
 # Utilities
 python-dotenv==1.0.1

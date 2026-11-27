@@ -283,6 +283,7 @@ class OCRResult(BaseModel):
     overall_confidence: float
     confidence_level: str  # high, medium, low
     suggestions: List[str]
+    is_demo: bool = False  # True when the result came from the simulated demo path
 
 
 class OCRProcessRequest(BaseModel):

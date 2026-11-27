@@ -478,6 +478,11 @@ export default function CreateBill({ addToast, setCurrentPage }) {
 
     // Start every save with a clean checkout state (a previous bill's QR must
     // never leak into this one).
+    if (usingDemoData || cart.some(item => item.isDemo)) {
+      addToast('Demo products are for preview only. Add store products to create a bill.', 'warning')
+      return
+    }
+
     resetUpiCheckout()
 
     const billData = getBillData()
@@ -501,41 +506,6 @@ export default function CreateBill({ addToast, setCurrentPage }) {
     // Generate bill number first
     const newBillNumber = billData.bill_number || `INV-${Date.now().toString().slice(-6)}`
     setBillNumber(newBillNumber)
-
-    // If using demo data, just show success and clear cart
-    if (usingDemoData) {
-      // Update local stock for demo products
-      setProducts(prev => prev.map(p => {
-        const cartItem = cart.find(c => c.id === p.id)
-        if (cartItem) {
-          return { ...p, stock: Math.max(0, (p.stock || 0) - cartItem.quantity) }
-        }
-        return p
-      }))
-
-      addToast(`✅ Bill ${newBillNumber} created - ₹${total.toFixed(2)} (Demo Mode)`, 'success')
-
-      // Invalidate cache so Bills page gets fresh data
-      realDataService.invalidateCache()
-
-      // Open WhatsApp if phone provided
-      if (customer.phone && customer.phone.length >= 10) {
-        const storeName = localStorage.getItem('kadai_store_name') || 'KadaiGPT Store'
-        const loyaltyPoints = Math.floor(total / 100) * 10
-        const itemsList = cart.map(i => `• ${i.name} x${i.quantity} = ₹${i.price * i.quantity}`).join('\n')
-        const whatsappMessage = `🧾 *BILL - ${newBillNumber}*\n📍 ${storeName}\n\n${itemsList}\n\n💰 *Total: ₹${total.toFixed(2)}*\n📱 Payment: ${paymentMode}\n⭐ Loyalty Points: +${loyaltyPoints}\n\nThank you! 🙏\n_Powered by KadaiGPT_`
-
-        const waUrl = `https://wa.me/91${customer.phone.replace(/[^\d]/g, '')}?text=${encodeURIComponent(whatsappMessage)}`
-        window.open(waUrl, '_blank')
-      }
-
-      setTimeout(() => {
-        clearCart()
-        addToast('Redirecting to All Bills...', 'info')
-        setTimeout(() => setCurrentPage?.('bills'), 500)
-      }, 1500)
-      return
-    }
 
     // Offline fast-path: queue the bill locally and skip the API entirely
     if (!navigator.onLine) {
@@ -793,19 +763,6 @@ export default function CreateBill({ addToast, setCurrentPage }) {
           <h1 className="page-title">🧾 Create New Bill</h1>
           <p className="page-subtitle">
             Add products and generate invoice
-            {usingDemoData && (
-              <span className="demo-badge" style={{
-                marginLeft: '12px',
-                padding: '2px 8px',
-                background: 'rgba(249, 115, 22, 0.15)',
-                color: '#f97316',
-                borderRadius: '4px',
-                fontSize: '0.75rem',
-                fontWeight: 600
-              }}>
-                Demo Mode
-              </span>
-            )}
           </p>
         </div>
       </div>
@@ -813,6 +770,11 @@ export default function CreateBill({ addToast, setCurrentPage }) {
       <div className="bill-layout">
         {/* Products Section */}
         <div className="products-section">
+          {usingDemoData && (
+            <div className="billing-preview-notice" role="status">
+              Sample catalog. Add store products to create a bill.
+            </div>
+          )}
           {/* Search & Category Filters */}
           <div className="product-filters">
             <div className="search-input large">
@@ -1288,6 +1250,9 @@ export default function CreateBill({ addToast, setCurrentPage }) {
                 <>
                   <button className="btn btn-secondary" onClick={() => { setShowPayment(false); clearCart(); resetUpiCheckout(); }}>
                     New Bill
+                  </button>
+                  <button className="btn btn-info" onClick={() => { setShowPayment(false); clearCart(); resetUpiCheckout(); setCurrentPage?.('bills'); }}>
+                    <Eye size={18} /> View Bills
                   </button>
                   <button
                     className="btn btn-success"

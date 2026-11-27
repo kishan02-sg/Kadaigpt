@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { TrendingUp, ShoppingBag, Users, AlertTriangle, IndianRupee, FileText, Package, Plus, RefreshCw, ArrowUpRight, UserPlus, Settings, Store, ChevronRight } from 'lucide-react'
+import { TrendingUp, ShoppingBag, Users, AlertTriangle, IndianRupee, FileText, Package, Plus, RefreshCw, UserPlus, Settings, Store, ChevronRight } from 'lucide-react'
 import realDataService from '../services/realDataService'
 
 export default function Dashboard({ addToast, setCurrentPage }) {
@@ -43,7 +43,7 @@ export default function Dashboard({ addToast, setCurrentPage }) {
 
       setStats({
         todaySales: statsData.todaySales || 0,
-        todayBills: statsData.todayBills || billsData.length || 0,
+        todayBills: statsData.todayBills ?? 0,
         avgBillValue: statsData.avgBillValue || 0,
         lowStockCount: Array.isArray(productsData) ? productsData.filter(p => p.stock <= p.minStock).length : 0,
         totalCustomers: statsData.totalCustomers || 0,
@@ -81,22 +81,15 @@ export default function Dashboard({ addToast, setCurrentPage }) {
     return t('dashboard.goodEvening', 'Good Evening')
   }
 
-  const getGreetingEmoji = () => {
-    const hour = currentTime.getHours()
-    if (hour < 12) return '☀️'
-    if (hour < 17) return '🌤️'
-    return '🌙'
-  }
-
   // Dashboard CSS (shared across all role views)
   const dashStyles = `
-    .dash { max-width: 1200px; margin: 0 auto; }
-    .dash-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--border-subtle); }
-    .dash-header h1 { font-size: 1.75rem; margin: 0 0 4px; }
-    .dash-header p { color: var(--text-secondary); margin: 0; }
+    .dash { max-width: 1400px; margin: 0 auto; }
+    .dash-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; padding: clamp(20px, 4vw, 40px); border-radius: 18px; background: #12302a; color: #f4faf7; }
+    .dash-header h1 { font-size: clamp(1.65rem, 3.2vw, 2.65rem); letter-spacing: -0.045em; color: inherit; margin: 0 0 6px; }
+    .dash-header p { color: #b9d5ca; margin: 0; }
     .dash-time { display: flex; align-items: center; gap: 12px; }
     .dash-time span { font-size: 1.5rem; font-weight: 600; }
-    .dash-time button { width: 36px; height: 36px; border: 1px solid var(--border-subtle); background: var(--bg-card); border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-secondary); }
+    .dash-time button { width: 36px; height: 36px; border: 1px solid var(--border-subtle); background: #24453c; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; color: #f4faf7; }
     .dash-time button:hover { background: var(--primary-500); color: white; border-color: var(--primary-500); }
     .dash-time button.spinning svg { animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -117,7 +110,7 @@ export default function Dashboard({ addToast, setCurrentPage }) {
     .qa-btn-inline.primary { background: var(--primary-500); border-color: var(--primary-500); color: white; }
     .qa-btn-inline.upgrade { background: linear-gradient(135deg, #8b5cf6, #7c3aed); border-color: #8b5cf6; color: white; }
     .dash-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
-    .stat-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; padding: 20px; display: flex; align-items: center; gap: 14px; position: relative; }
+    .stat-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; padding: 20px; display: flex; align-items: center; gap: 14px; position: relative; box-shadow: var(--shadow-sm); }
     .stat-card svg:first-child { width: 44px; height: 44px; padding: 10px; border-radius: 12px; }
     .stat-card.green svg:first-child { background: #22c55e20; color: #22c55e; }
     .stat-card.blue svg:first-child { background: #3b82f620; color: #3b82f6; }
@@ -129,7 +122,7 @@ export default function Dashboard({ addToast, setCurrentPage }) {
     .stat-card .trend { position: absolute; top: 16px; right: 16px; color: #22c55e; }
     .stat-card.clickable { cursor: pointer; }
     .stat-card.clickable:hover { border-color: #ef4444; }
-    .dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; }
+    .dash-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; margin-bottom: 24px; }
     @media (max-width: 768px) { .dash-grid { grid-template-columns: 1fr; } }
     .dash-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 16px; padding: 20px; }
     .dash-card.warning { border-color: #f59e0b50; }
@@ -193,7 +186,7 @@ export default function Dashboard({ addToast, setCurrentPage }) {
         </header>
 
         {/* Stock Stats */}
-        <section className="dash-stats">
+        <section className="dash-stats" aria-busy={isLoading}>
           <div className="stat-card blue">
             <Package size={20} />
             <div><strong>{products.length}</strong><span>{t('dashboard.totalProducts', 'Total Products')}</span></div>
@@ -240,7 +233,7 @@ export default function Dashboard({ addToast, setCurrentPage }) {
       <div className="dash">
         <header className="dash-header">
           <div>
-            <h1>{getGreeting()}! {getGreetingEmoji()}</h1>
+            <h1>{getGreeting()}</h1>
             <p>{storeName} • {formatDate()}</p>
           </div>
           <div className="dash-time">
@@ -260,7 +253,7 @@ export default function Dashboard({ addToast, setCurrentPage }) {
         </div>
 
         {/* Quick Stats */}
-        <section className="dash-stats">
+        <section className="dash-stats" aria-busy={isLoading}>
           <div className="stat-card green">
             <IndianRupee size={20} />
             <div><strong>{formatCurrency(stats.todaySales)}</strong><span>{t('dashboard.todaySales', "Today's Sales")}</span></div>
@@ -311,7 +304,7 @@ export default function Dashboard({ addToast, setCurrentPage }) {
     <div className="dash">
       <header className="dash-header">
         <div>
-          <h1>{getGreeting()}! {getGreetingEmoji()}</h1>
+          <h1>{getGreeting()}</h1>
           <p>{storeName} • {formatDate()}</p>
         </div>
         <div className="dash-time">
@@ -321,27 +314,6 @@ export default function Dashboard({ addToast, setCurrentPage }) {
           </button>
         </div>
       </header>
-
-      {/* Hero Revenue Card */}
-      <div className="revenue-hero" style={{
-        background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%)',
-        borderRadius: '20px', padding: '28px 24px', color: 'white',
-        marginBottom: '16px', position: 'relative', overflow: 'hidden',
-      }}>
-        <div style={{ position: 'relative', zIndex: 1 }}>
-          <p style={{ fontSize: '13px', opacity: 0.8, marginBottom: '4px', fontWeight: 500 }}>
-            📊 {t('dashboard.todaySales', "Today's Sales")}
-          </p>
-          <div className="currency-display currency-big" style={{ color: '#fbbf24', fontSize: '40px', fontWeight: 800 }}>
-            {formatCurrency(stats.todaySales)}
-          </div>
-          <div style={{ display: 'flex', gap: '20px', marginTop: '12px', fontSize: '14px', opacity: 0.9 }}>
-            <span>🧾 {stats.todayBills} {t('bills.title', 'bills')}</span>
-            <span>📊 {t('dashboard.avgBill', 'Avg')} {formatCurrency(stats.avgBillValue)}</span>
-          </div>
-        </div>
-        <div style={{ position: 'absolute', top: '-30px', right: '-30px', width: '120px', height: '120px', borderRadius: '50%', background: 'rgba(255,255,255,0.05)' }} />
-      </div>
 
       {/* Low Stock Alert Banner */}
       {lowStockProducts.length > 0 && (
@@ -390,11 +362,10 @@ export default function Dashboard({ addToast, setCurrentPage }) {
       </section>
 
       {/* Stats */}
-      <section className="dash-stats">
+      <section className="dash-stats" aria-busy={isLoading}>
         <div className="stat-card green">
           <IndianRupee size={20} />
           <div><strong>{formatCurrency(stats.todaySales)}</strong><span>{t('dashboard.todaySales', "Today's Sales")}</span></div>
-          <ArrowUpRight className="trend" size={16} />
         </div>
         <div className="stat-card blue">
           <ShoppingBag size={20} />

@@ -5,7 +5,7 @@ import realDataService from '../services/realDataService'
 import api from '../services/api'
 import FloatingActionButton from '../components/FloatingActionButton'
 
-export default function Customers({ addToast, setCurrentPage }) {
+export default function Customers({ addToast }) {
   const { t } = useTranslation()
     const [customers, setCustomers] = useState([])
     const [loading, setLoading] = useState(true)
@@ -16,6 +16,11 @@ export default function Customers({ addToast, setCurrentPage }) {
     const [editCustomer, setEditCustomer] = useState(null)
     const [newCustomer, setNewCustomer] = useState({ name: '', phone: '', email: '', address: '', initialCredit: '' })
     const [paymentAmount, setPaymentAmount] = useState('')
+    const [creditMode, setCreditMode] = useState('payment')
+    const [creditNote, setCreditNote] = useState('')
+    const [creditSaving, setCreditSaving] = useState(false)
+    const [creditHistory, setCreditHistory] = useState(null)
+
 
     // Load customers from API
     useEffect(() => {
@@ -108,35 +113,45 @@ export default function Customers({ addToast, setCurrentPage }) {
         }
     }
 
-    const handlePayment = async (customerId) => {
-        const amount = parseFloat(paymentAmount)
-        if (!amount || amount <= 0) {
+    const openCredit = (customer, mode) => {
+        setPaymentAmount('')
+        setCreditNote('')
+        setCreditHistory(null)
+        setCreditMode(mode)
+        setSelectedCustomer(customer)
+    }
+
+    useEffect(() => {
+        if (!selectedCustomer || creditMode !== 'history') return
+        let active = true
+        api.getCreditHistory(selectedCustomer.id)
+            .then(rows => { if (active) setCreditHistory(rows) })
+            .catch(() => { if (active) setCreditHistory(false) })
+        return () => { active = false }
+    }, [selectedCustomer, creditMode])
+
+    const saveCredit = async () => {
+        const amount = Number(paymentAmount)
+        if (!Number.isFinite(amount) || amount <= 0) {
             addToast('Enter a valid amount', 'error')
             return
         }
 
+        const customerId = selectedCustomer.id
+        setCreditSaving(true)
         try {
-            const result = await api.recordPayment(customerId, amount)
-            setCustomers(customers.map(c =>
-                c.id === customerId ? result.customer : c
+            const result = creditMode === 'add'
+                ? await api.addCredit(customerId, amount, creditNote)
+                : await api.recordPayment(customerId, amount)
+            setCustomers(current => current.map(customer =>
+                customer.id === customerId ? { ...customer, credit: result.credit } : customer
             ))
-            setPaymentAmount('')
             setSelectedCustomer(null)
-            addToast(`Payment of ₹${amount} recorded!`, 'success')
+            addToast(result.message, 'success')
         } catch (error) {
-            addToast(error.message || 'Failed to record payment', 'error')
-        }
-    }
-
-    const handleAddCredit = async (customerId, amount) => {
-        try {
-            const result = await api.addCredit(customerId, amount)
-            setCustomers(customers.map(c =>
-                c.id === customerId ? result.customer : c
-            ))
-            addToast(`Added ₹${amount} to credit`, 'info')
-        } catch (error) {
-            addToast(error.message || 'Failed to add credit', 'error')
+            addToast(error.message || 'Could not update the balance', 'error')
+        } finally {
+            setCreditSaving(false)
         }
     }
 
@@ -221,7 +236,7 @@ export default function Customers({ addToast, setCurrentPage }) {
                 const waMessage = `🎉 Congratulations ${customer.name}!\n\nYou've redeemed ${pointsToRedeem.toLocaleString()} loyalty points for ₹${discountValue.toLocaleString()} discount!\n\nRemaining points: ${newPoints.toLocaleString()}\n\nThank you for being a valued customer! 🙏\n_Powered by KadaiGPT_`
                 const waUrl = `https://wa.me/91${customer.phone}?text=${encodeURIComponent(waMessage)}`
                 window.open(waUrl, '_blank')
-            } catch (error) {
+            } catch {
                 addToast('Failed to redeem points', 'error')
             }
         }
@@ -382,7 +397,7 @@ export default function Customers({ addToast, setCurrentPage }) {
                                     <span className="amount">₹{customer.credit}</span>
                                 </div>
                                 <div className="credit-actions">
-                                    <button className="btn btn-sm btn-secondary" onClick={() => setSelectedCustomer(customer)}>
+                                    <button className="btn btn-sm btn-secondary" onClick={() => openCredit(customer, 'payment')}>
                                         <Check size={14} /> {t('customers.recordPayment', 'Record Payment')}
                                     </button>
                                     <button className="btn btn-sm btn-ghost" onClick={() => sendReminder(customer)}>
@@ -391,6 +406,11 @@ export default function Customers({ addToast, setCurrentPage }) {
                                 </div>
                             </div>
                         )}
+
+                        <div className="customer-balance-actions">
+                            <button className="btn btn-sm btn-secondary" onClick={() => openCredit(customer, 'add')}>Add credit</button>
+                            <button className="btn btn-sm btn-ghost" onClick={() => openCredit(customer, 'history')}>Balance history</button>
+                        </div>
 
                         {(customer.credit || 0) === 0 && (
                             <div className="no-credit">
@@ -471,48 +491,66 @@ export default function Customers({ addToast, setCurrentPage }) {
                 </div>
             )}
 
-            {/* Payment Modal */}
             {selectedCustomer && (
-                <div className="modal-overlay" onClick={() => setSelectedCustomer(null)}>
-                    <div className="modal" onClick={e => e.stopPropagation()}>
+                <div className="modal-overlay" onClick={() => !creditSaving && setSelectedCustomer(null)}>
+                    <div className="modal" role="dialog" aria-modal="true" aria-labelledby="credit-modal-title" onClick={event => event.stopPropagation()}>
                         <div className="modal-header">
-                            <h3 className="modal-title">Record Payment</h3>
-                            <button className="modal-close" onClick={() => setSelectedCustomer(null)}><X size={20} /></button>
+                            <h3 className="modal-title" id="credit-modal-title">
+                                {creditMode === 'history' ? 'Balance history' : creditMode === 'add' ? 'Add credit' : 'Record payment'}
+                            </h3>
+                            <button className="modal-close" type="button" aria-label="Close" disabled={creditSaving} onClick={() => setSelectedCustomer(null)}><X size={20} /></button>
                         </div>
-                        <div className="modal-body">
-                            <div className="payment-customer">
-                                <div className="customer-avatar large">
-                                    {selectedCustomer.name.split(' ').map(n => n[0]).join('').substring(0, 2)}
+                        <form onSubmit={event => { event.preventDefault(); if (!creditSaving) saveCredit() }}>
+                            <div className="modal-body">
+                                <div className="payment-customer">
+                                    <div><h4>{selectedCustomer.name}</h4><p>Outstanding ₹{selectedCustomer.credit}</p></div>
                                 </div>
-                                <div>
-                                    <h4>{selectedCustomer.name}</h4>
-                                    <p className="pending">Pending: ₹{selectedCustomer.credit}</p>
+                                {creditMode === 'history' ? (
+                                    <div aria-live="polite">
+                                        {creditHistory === null && <p>Loading balance history…</p>}
+                                        {creditHistory === false && <p>Balance history is unavailable.</p>}
+                                        {creditHistory?.length === 0 && <p>No manual balance changes yet.</p>}
+                                        {Array.isArray(creditHistory) && creditHistory.length > 0 && (
+                                            <ul className="customer-credit-history">
+                                                {creditHistory.map(entry => (
+                                                    <li key={entry.id}>
+                                                        <strong>{entry.action === 'add_credit' ? 'Credit added' : 'Payment recorded'} · ₹{entry.amount}</strong>
+                                                        <span>{new Date(entry.created_at).toLocaleDateString('en-IN')} · Balance ₹{entry.credit}</span>
+                                                        {entry.notes && <p>{entry.notes}</p>}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="form-group">
+                                            <label className="form-label" htmlFor="credit-amount">Amount (₹)</label>
+                                            <input id="credit-amount" type="number" className="form-input" value={paymentAmount}
+                                                onChange={event => setPaymentAmount(event.target.value)} min="0.01" step="0.01"
+                                                max={creditMode === 'payment' ? selectedCustomer.credit : undefined} required />
+                                        </div>
+                                        {creditMode === 'add' && (
+                                            <div className="form-group">
+                                                <label className="form-label" htmlFor="credit-note">Note (optional)</label>
+                                                <textarea id="credit-note" className="form-input" value={creditNote}
+                                                    onChange={event => setCreditNote(event.target.value)} maxLength={500} />
+                                            </div>
+                                        )}
+                                        {creditMode === 'payment' && (
+                                            <button className="btn btn-sm btn-secondary" type="button" onClick={() => setPaymentAmount(String(selectedCustomer.credit))}>Use full balance</button>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                            {creditMode !== 'history' && (
+                                <div className="modal-footer">
+                                    <button className="btn btn-primary" type="submit" disabled={!paymentAmount || creditSaving}>
+                                        {creditSaving ? 'Saving…' : creditMode === 'add' ? 'Save credit' : 'Confirm payment'}
+                                    </button>
                                 </div>
-                            </div>
-                            <div className="form-group">
-                                <label className="form-label">Payment Amount (₹)</label>
-                                <input
-                                    type="number"
-                                    className="form-input payment-input"
-                                    placeholder="Enter amount"
-                                    value={paymentAmount}
-                                    onChange={(e) => setPaymentAmount(e.target.value)}
-                                    max={selectedCustomer.credit}
-                                />
-                            </div>
-                            <div className="quick-amounts">
-                                <button onClick={() => setPaymentAmount(selectedCustomer.credit.toString())}>Full: ₹{selectedCustomer.credit}</button>
-                                <button onClick={() => setPaymentAmount(Math.round(selectedCustomer.credit / 2).toString())}>Half: ₹{Math.round(selectedCustomer.credit / 2)}</button>
-                                <button onClick={() => setPaymentAmount('500')}>₹500</button>
-                                <button onClick={() => setPaymentAmount('1000')}>₹1000</button>
-                            </div>
-                        </div>
-                        <div className="modal-footer">
-                            <button className="btn btn-secondary" onClick={() => setSelectedCustomer(null)}>Cancel</button>
-                            <button className="btn btn-success" onClick={() => handlePayment(selectedCustomer.id)} disabled={!paymentAmount}>
-                                <Check size={18} /> Confirm Payment
-                            </button>
-                        </div>
+                            )}
+                        </form>
                     </div>
                 </div>
             )}

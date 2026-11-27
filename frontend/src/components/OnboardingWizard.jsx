@@ -54,26 +54,26 @@ export default function OnboardingWizard({ onComplete }) {
                             <div className="welcome-icon">
                                 <Zap size={48} />
                             </div>
-                            <h2>KadaiGPT में स्वागत है! 🎉</h2>
+                            <h2>Welcome to KadaiGPT! 🎉</h2>
                             <p>India's First AI-Powered Retail Intelligence Platform</p>
 
                             <div className="features-list">
                                 <div className="feature">
                                     <Package size={20} />
-                                    <span>📦 Smart Inventory — Stock कभी कम नहीं होगा</span>
+                                    <span>📦 Smart Inventory — Automated stock prediction</span>
                                 </div>
                                 <div className="feature">
                                     <Users size={20} />
-                                    <span>👥 Credit Tracking — उधार का पूरा हिसाब</span>
+                                    <span>👥 Credit Tracking — Full ledger management</span>
                                 </div>
                                 <div className="feature">
                                     <Zap size={20} />
-                                    <span>📴 Offline Mode — बिना internet भी चले</span>
+                                    <span>📴 Offline Mode — Continuous billing without internet</span>
                                 </div>
                             </div>
 
                             <button className="btn btn-primary btn-lg" onClick={() => setStep(2)}>
-                                शुरू करें — Let's Go! <ArrowRight size={18} />
+                                Get Started — Let's Go! <ArrowRight size={18} />
                             </button>
                         </div>
                     )}
@@ -83,12 +83,12 @@ export default function OnboardingWizard({ onComplete }) {
                             <div className="step-icon">
                                 <Store size={32} />
                             </div>
-                            <h2>अपनी दुकान के बारे में बताएं</h2>
-                            <p>Tell us about your store — ताकि हम आपके लिए setup करें</p>
+                            <h2>Tell us about your store</h2>
+                            <p>Tell us about your business so we can set up your store</p>
 
                             <div className="form-grid">
                                 <div className="form-group">
-                                    <label className="form-label">दुकान का नाम (Store Name) *</label>
+                                    <label className="form-label">Store Name *</label>
                                     <input
                                         type="text"
                                         className="form-input"
@@ -155,27 +155,27 @@ export default function OnboardingWizard({ onComplete }) {
                             <div className="complete-icon">
                                 <Check size={48} />
                             </div>
-                            <h2>तैयार हो गया! 🚀</h2>
-                            <p>आपकी दुकान <strong>{storeData.storeName || 'My Store'}</strong> तैयार है!</p>
+                            <h2>Store Setup Complete! 🚀</h2>
+                            <p>Your store <strong>{storeData.storeName || 'My Store'}</strong> is ready to go!</p>
 
                             <div className="next-steps">
-                                <h4>अब ये करें (Quick Start):</h4>
+                                <h4>Quick Start Steps:</h4>
                                 <div className="next-step">
                                     <span className="step-num">1</span>
-                                    <span>Products पेज में अपने items जोड़ें</span>
+                                    <span>Add products to your inventory</span>
                                 </div>
                                 <div className="next-step">
                                     <span className="step-num">2</span>
-                                    <span>पहला बिल बनाएं — बस 3 tap!</span>
+                                    <span>Create your first bill in 3 easy taps</span>
                                 </div>
                                 <div className="next-step">
                                     <span className="step-num">3</span>
-                                    <span>Customer जोड़ें, credit track करें</span>
+                                    <span>Track customers and credit ledgers</span>
                                 </div>
                             </div>
 
                             <button className="btn btn-primary btn-lg" onClick={handleComplete}>
-                                KadaiGPT चालू करें 🏪 <ArrowRight size={18} />
+                                Launch KadaiGPT 🏪 <ArrowRight size={18} />
                             </button>
                         </div>
                     )}

@@ -58,6 +58,9 @@ class OCRResult:
     suggestions: List[str]
     processing_time_ms: int
     errors: List[str] = None
+    # True when the result came from the simulated demo path (no Gemini model
+    # configured) rather than a real vision extraction — callers must label it.
+    is_demo: bool = False
 
 
 class OCRAgent:
@@ -111,6 +114,8 @@ class OCRAgent:
         """
         start_time = datetime.now()
         errors = []
+        # No configured Gemini model means the simulated demo path below runs.
+        is_demo = not bool(self.model)
         
         try:
             # Step 1: Validate and preprocess image
@@ -119,7 +124,8 @@ class OCRAgent:
             # Step 2: Extract text using Gemini Vision
             if self.model:
                 raw_text, items, total, date_str = await self._gemini_extract(
-                    processed_image, 
+                    processed_image,
+                    image_data,
                     language_hint
                 )
             else:
@@ -155,7 +161,8 @@ class OCRAgent:
                 confidence_level=confidence_level,
                 suggestions=suggestions,
                 processing_time_ms=processing_time,
-                errors=errors
+                errors=errors,
+                is_demo=is_demo
             )
             
         except Exception as e:
@@ -173,8 +180,17 @@ class OCRAgent:
                 errors=[str(e)]
             )
     
-    async def _preprocess_image(self, image_data: bytes) -> Image.Image:
-        """Preprocess image for better OCR results"""
+    async def _preprocess_image(self, image_data: bytes) -> Optional[Image.Image]:
+        """Preprocess image for better OCR results.
+
+        Returns a normalised PIL image, or ``None`` when Pillow is not
+        installed. Returning ``None`` is not fatal: the raw bytes are passed
+        straight to Gemini in :meth:`_gemini_extract`, so a missing/forgotten
+        Pillow dependency degrades bill scanning instead of crashing it.
+        """
+        if not PIL_AVAILABLE:
+            return None
+
         image = Image.open(io.BytesIO(image_data))
         
         # Convert to RGB if necessary
@@ -192,15 +208,22 @@ class OCRAgent:
     
     async def _gemini_extract(
         self, 
-        image: Image.Image,
+        image: Optional[Image.Image],
+        image_data: bytes,
         language_hint: str
     ) -> Tuple[str, List[ExtractedItem], Optional[float], Optional[str]]:
-        """Use Gemini Vision API for extraction"""
+        """Use Gemini Vision API for extraction.
+
+        ``image`` is the preprocessed PIL image, or ``None`` when Pillow is
+        unavailable (see :meth:`_preprocess_image`). In that case the raw
+        uploaded ``image_data`` bytes are sent to Gemini directly.
+        """
         
-        # Convert image to bytes for API
-        img_byte_arr = io.BytesIO()
-        image.save(img_byte_arr, format='JPEG', quality=85)
-        img_bytes = img_byte_arr.getvalue()
+        if image is not None:
+            image_part = image
+        else:
+            # Pillow missing - hand Gemini the raw bytes as-is.
+            image_part = genai.types.Part.from_bytes(data=image_data, mime_type="image/jpeg")
         
         prompt = f"""Analyze this handwritten bill/receipt image and extract all information.
         
@@ -233,7 +256,7 @@ Important:
 """
         
         try:
-            response = self.genai_client.models.generate_content(model=self.model, contents=[prompt, image])
+            response = self.genai_client.models.generate_content(model=self.model, contents=[prompt, image_part])
             response_text = response.text
             
             # Extract JSON from response
@@ -267,7 +290,7 @@ Important:
     
     async def _demo_extract(
         self, 
-        image: Image.Image
+        image: Optional[Image.Image]
     ) -> Tuple[str, List[ExtractedItem], Optional[float], Optional[str]]:
         """Demo extraction when Gemini is not available"""
         

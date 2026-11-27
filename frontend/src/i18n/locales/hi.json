@@ -436,7 +436,8 @@
     "chooseDifferent": "दूसरी फोटो चुनें",
     "addedToCart": "{{count}} आइटम बिल में जोड़े गए",
     "removeItem": "आइटम हटाएं",
-    "reviewBeforeAdding": "बिल में जोड़ने से पहले आइटम जांचें और संपादित करें"
+    "reviewBeforeAdding": "बिल में जोड़ने से पहले आइटम जांचें और संपादित करें",
+    "demoWarning": "Demo data — Gemini API key not configured, these items are simulated"
   },
   "storeManager": {
     "title": "मेरी दुकानें",

@@ -47,11 +47,12 @@ export default defineConfig({
             command: 'python -m uvicorn app.main:app --port 8000',
             url: 'http://localhost:8000/docs',
             cwd: '../backend',
-            reuseExistingServer: !process.env.CI,
+            reuseExistingServer: false,
             timeout: 120000,
             env: {
                 ...process.env,
                 DATABASE_URL: 'sqlite+aiosqlite:///./kadaigpt_e2e.db',
+                SUPABASE_DB_URL: '',
                 APP_ENV: 'development',
                 // The suite registers several accounts in parallel (shared
                 // account + fresh stores per spec) — give the e2e backend

@@ -46,6 +46,10 @@ create a new project and use its fresh connection string.
 3. While there, confirm these are set for **Production AND Preview**: `SECRET_KEY`,
    `JWT_SECRET_KEY`, `APP_ENV`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`,
    `RAZORPAY_WEBHOOK_SECRET`. (Preview currently can't boot without the first three.)
+   - ⚠️ **`ENABLE_DEMO_OTP`** — temporary phone password-reset demo bypass. It only
+     works while it's `true` AND MSG91 SMS is unconfigured; it auto-disables when
+     SMS is configured. Once real SMS is live, set it to **`false`** explicitly in
+     Production (belt & suspenders) so a guessable code can never reset a password.
 4. Env-var changes do **not** auto-redeploy. Go to **Deployments → ⋯ → Redeploy**
    (or push a commit).
 5. Verify:

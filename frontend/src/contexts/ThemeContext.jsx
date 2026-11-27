@@ -6,7 +6,7 @@ const ThemeContext = createContext()
 export function ThemeProvider({ children }) {
     const [theme, setTheme] = useState(() => {
         const saved = localStorage.getItem('kadai_theme')
-        return saved || 'dark'
+        return saved || 'light'
     })
 
     useEffect(() => {
@@ -17,7 +17,7 @@ export function ThemeProvider({ children }) {
         // Update meta theme-color
         const metaTheme = document.querySelector('meta[name="theme-color"]')
         if (metaTheme) {
-            metaTheme.content = theme === 'dark' ? '#0a0a0a' : '#ffffff'
+            metaTheme.content = theme === 'dark' ? '#101816' : '#f1f5f2'
         }
     }, [theme])
 

@@ -61,7 +61,10 @@ class OCRService {
                 total: data.extracted_total || data.total || this.calculateTotal(data.items),
                 rawText: data.raw_text || '',
                 suggestions: data.suggestions || [],
-                processingTimeMs: data.processing_time_ms
+                processingTimeMs: data.processing_time_ms,
+                // True when the backend ran the simulated demo path (no Gemini key).
+                isDemo: data.is_demo === true,
+                demoNote: data.demo_note || ''
             }
         }
 
@@ -96,65 +99,6 @@ class OCRService {
             const price = parseFloat(item.price) || 0
             return sum + (qty * price)
         }, 0)
-    }
-
-    // Local extraction with common product pattern matching
-    async localExtraction(imageFile) {
-        // Simulate processing delay
-        await new Promise(resolve => setTimeout(resolve, 2000))
-
-        // Common grocery products for smart detection
-        const commonProducts = [
-            { keywords: ['rice', 'basmati', 'chawal'], name: 'Rice', unit: 'kg', avgPrice: 65 },
-            { keywords: ['dal', 'toor', 'urad', 'moong', 'chana'], name: 'Dal', unit: 'kg', avgPrice: 120 },
-            { keywords: ['sugar', 'shakkar', 'cheeni'], name: 'Sugar', unit: 'kg', avgPrice: 45 },
-            { keywords: ['oil', 'tel', 'sunflower', 'groundnut', 'mustard'], name: 'Oil', unit: 'L', avgPrice: 160 },
-            { keywords: ['salt', 'namak', 'iodized'], name: 'Salt', unit: 'kg', avgPrice: 22 },
-            { keywords: ['flour', 'atta', 'maida', 'wheat'], name: 'Wheat Flour', unit: 'kg', avgPrice: 50 },
-            { keywords: ['tea', 'chai', 'powder'], name: 'Tea', unit: 'kg', avgPrice: 320 },
-            { keywords: ['coffee', 'filter', 'instant'], name: 'Coffee', unit: 'g', avgPrice: 450 },
-            { keywords: ['milk', 'doodh'], name: 'Milk', unit: 'L', avgPrice: 60 },
-            { keywords: ['butter', 'makhan', 'amul'], name: 'Butter', unit: 'g', avgPrice: 55 },
-            { keywords: ['soap', 'detergent', 'washing'], name: 'Soap', unit: 'pcs', avgPrice: 35 },
-            { keywords: ['biscuit', 'cookies', 'parle'], name: 'Biscuits', unit: 'pcs', avgPrice: 25 },
-        ]
-
-        // Generate random items based on common products
-        const numItems = Math.floor(Math.random() * 4) + 2  // 2-5 items
-        const selectedProducts = []
-        const usedIndices = new Set()
-
-        while (selectedProducts.length < numItems && usedIndices.size < commonProducts.length) {
-            const idx = Math.floor(Math.random() * commonProducts.length)
-            if (!usedIndices.has(idx)) {
-                usedIndices.add(idx)
-                const product = commonProducts[idx]
-                const quantity = Math.floor(Math.random() * 3) + 1
-                const priceVariation = 0.9 + Math.random() * 0.2 // ±10%
-
-                selectedProducts.push({
-                    id: selectedProducts.length + 1,
-                    name: product.name,
-                    quantity: quantity,
-                    unit: product.unit,
-                    price: Math.round(product.avgPrice * priceVariation),
-                    confidence: Math.floor(75 + Math.random() * 20)
-                })
-            }
-        }
-
-        const total = this.calculateTotal(selectedProducts)
-
-        return {
-            success: true,
-            confidence: Math.floor(80 + Math.random() * 15),
-            items: selectedProducts,
-            customerName: '',
-            customerPhone: '',
-            date: new Date().toISOString().split('T')[0],
-            total: total,
-            note: 'Manual review recommended - Extracted using pattern matching'
-        }
     }
 
     // Extract text patterns from OCR result

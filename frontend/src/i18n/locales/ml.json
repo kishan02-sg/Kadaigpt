@@ -436,7 +436,8 @@
     "chooseDifferent": "മറ്റൊരു ഫോട്ടോ തിരഞ്ഞെടുക്കുക",
     "addedToCart": "{{count}} ഇനങ്ങൾ ബില്ലിലേക്ക് ചേർത്തു",
     "removeItem": "ഇനം നീക്കം ചെയ്യുക",
-    "reviewBeforeAdding": "ബില്ലിലേക്ക് ചേർക്കുന്നതിന് മുമ്പ് ഇനങ്ങൾ പരിശോധിച്ച് എഡിറ്റ് ചെയ്യുക"
+    "reviewBeforeAdding": "ബില്ലിലേക്ക് ചേർക്കുന്നതിന് മുമ്പ് ഇനങ്ങൾ പരിശോധിച്ച് എഡിറ്റ് ചെയ്യുക",
+    "demoWarning": "Demo data — Gemini API key not configured, these items are simulated"
   },
   "storeManager": {
     "title": "എന്റെ കടകൾ",

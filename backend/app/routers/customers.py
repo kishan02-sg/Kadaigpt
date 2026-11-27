@@ -6,14 +6,15 @@ Now using DATABASE for persistence!
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc, or_
+from sqlalchemy import select, update, cast, Numeric, func, desc, or_
 from typing import Optional, List
-from pydantic import BaseModel, validator
+from pydantic import BaseModel, Field, validator
+from decimal import Decimal
 from datetime import datetime
 import re
 
 from app.database import get_db
-from app.models import User, Customer
+from app.models import AuditTrail, User, Customer
 from app.routers.auth import get_current_user
 
 router = APIRouter(prefix="/customers", tags=["Customers"])
@@ -66,13 +67,13 @@ class CustomerUpdate(BaseModel):
 
 class CustomerPayment(BaseModel):
     """Schema for recording a payment"""
-    amount: float
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
 
 
 class CustomerCredit(BaseModel):
     """Schema for adding credit"""
-    amount: float
-    notes: Optional[str] = None
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    notes: Optional[str] = Field(default=None, max_length=500)
 
 
 # ==================== ROUTES ====================
@@ -361,40 +362,78 @@ async def delete_customer(
     return {"message": "Customer deleted successfully"}
 
 
+async def _change_credit(
+    db: AsyncSession, user: User, customer_id: int, amount: Decimal,
+    *, is_payment: bool, notes: Optional[str] = None,
+):
+    customer_filter = (
+        Customer.id == customer_id,
+        Customer.store_id == user.store_id,
+    )
+    balance = cast(func.coalesce(Customer.credit, 0), Numeric(16, 2))
+    value = float(amount)
+    # The balance check is part of the write so concurrent cashiers cannot
+    # both record a payment against the same outstanding amount.
+    change = update(Customer).where(*customer_filter)
+    if is_payment:
+        change = change.where(func.round(balance, 2) >= amount)
+    row = (await db.execute(
+        change.values(credit=func.round(balance + (-amount if is_payment else amount), 2))
+        .returning(Customer.id, Customer.name, Customer.credit)
+    )).one_or_none()
+    if row is None:
+        exists = await db.scalar(select(Customer.id).where(*customer_filter))
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Customer not found")
+        raise HTTPException(status_code=409, detail="Payment exceeds the outstanding credit balance")
+
+    db.add(AuditTrail(
+        store_id=user.store_id,
+        user_id=user.id,
+        action="record_payment" if is_payment else "add_credit",
+        entity_type="customer",
+        entity_id=customer_id,
+        new_values={"amount": value, "credit": row.credit, "notes": notes},
+    ))
+    await db.commit()
+    message = f"Payment of ₹{amount} recorded" if is_payment else f"Credit of ₹{amount} added"
+    return {"id": row.id, "name": row.name, "credit": row.credit, "message": message}
+
+
+@router.get("/{customer_id}/credit/history", response_model=list[dict])
+async def get_credit_history(
+    customer_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get recent manual balance changes for a customer in this store."""
+    records = await db.scalars(
+        select(AuditTrail)
+        .where(
+            AuditTrail.store_id == current_user.store_id,
+            AuditTrail.entity_type == "customer",
+            AuditTrail.entity_id == customer_id,
+            AuditTrail.action.in_(("add_credit", "record_payment")),
+        )
+        .order_by(AuditTrail.created_at.desc(), AuditTrail.id.desc())
+        .limit(25)
+    )
+    return [
+        {"id": row.id, "action": row.action, "created_at": row.created_at,
+         **(row.new_values or {})}
+        for row in records
+    ]
+
+
 @router.post("/{customer_id}/payment", response_model=dict)
 async def record_payment(
     customer_id: int,
     payment: CustomerPayment,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
-    """Record a payment from customer (reduces credit)"""
-    result = await db.execute(
-        select(Customer).where(
-            Customer.id == customer_id,
-            Customer.store_id == current_user.store_id
-        )
-    )
-    customer = result.scalar_one_or_none()
-    
-    if not customer:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Customer not found"
-        )
-    
-    # Reduce credit by payment amount
-    customer.credit = max(0, (customer.credit or 0) - payment.amount)
-    
-    await db.commit()
-    await db.refresh(customer)
-    
-    return {
-        "id": customer.id,
-        "name": customer.name,
-        "credit": customer.credit,
-        "message": f"Payment of ₹{payment.amount} recorded"
-    }
+    """Record a payment from a customer."""
+    return await _change_credit(db, current_user, customer_id, payment.amount, is_payment=True)
 
 
 @router.post("/{customer_id}/credit", response_model=dict)
@@ -402,32 +441,10 @@ async def add_credit(
     customer_id: int,
     credit: CustomerCredit,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
-    """Add credit to customer account"""
-    result = await db.execute(
-        select(Customer).where(
-            Customer.id == customer_id,
-            Customer.store_id == current_user.store_id
-        )
+    """Add credit to a customer account and keep the accompanying note."""
+    return await _change_credit(
+        db, current_user, customer_id, credit.amount,
+        is_payment=False, notes=(credit.notes or "").strip() or None,
     )
-    customer = result.scalar_one_or_none()
-    
-    if not customer:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Customer not found"
-        )
-    
-    # Add to credit
-    customer.credit = (customer.credit or 0) + credit.amount
-    
-    await db.commit()
-    await db.refresh(customer)
-    
-    return {
-        "id": customer.id,
-        "name": customer.name,
-        "credit": customer.credit,
-        "message": f"Credit of ₹{credit.amount} added"
-    }

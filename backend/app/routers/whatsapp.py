@@ -7,8 +7,7 @@ Full 2-way bot with query handling and auto-responses
 from fastapi import APIRouter, Request, HTTPException, status, Depends, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
-from typing import Optional, List, Dict, Any
-from datetime import datetime
+from typing import Optional, Dict, Any
 import json
 import logging
 import httpx
@@ -76,7 +75,7 @@ async def get_wa_config(current_user=Depends(get_current_active_user),
         "evolution_key_set": bool(store.wa_evolution_key_enc),
         "session": store.wa_session,
         "webhook_url": f"{base}/api/v1/whatsapp/webhook",
-        "verify_token": settings.WHATSAPP_VERIFY_TOKEN,
+        "verify_token_configured": bool(settings.WHATSAPP_VERIFY_TOKEN),
     }
 
 
@@ -358,9 +357,9 @@ async def verify_webhook(
     """
     WhatsApp webhook verification endpoint (Meta Cloud API)
     """
-    verify_token = getattr(settings, 'WHATSAPP_VERIFY_TOKEN', 'kadaigpt_verify_token')
+    verify_token = settings.WHATSAPP_VERIFY_TOKEN
     
-    if mode == "subscribe" and token == verify_token:
+    if verify_token and mode == "subscribe" and token == verify_token:
         return int(challenge) if challenge else "OK"
     
     raise HTTPException(
@@ -494,123 +493,4 @@ async def get_templates():
                 "variables": ["date", "sales", "bills", "profit"]
             }
         ]
-    }
-
-
-# ==================== BULK OPERATIONS ====================
-
-@router.post("/bulk-send")
-async def send_bulk_messages(
-    phones: List[str],
-    message: str,
-    background_tasks: BackgroundTasks
-):
-    """Send message to multiple recipients"""
-    
-    async def send_bulk():
-        results = []
-        for phone in phones[:50]:  # Limit to 50
-            result = await whatsapp_bot.send_message(phone, message)
-            results.append({"phone": phone, **result})
-            # Add delay between messages
-            import asyncio
-            await asyncio.sleep(2)
-        return results
-    
-    background_tasks.add_task(send_bulk)
-    
-    return {
-        "status": "queued",
-        "total": min(len(phones), 50),
-        "message": "Bulk messages are being sent in background"
-    }
-
-
-@router.get("/stats")
-async def get_whatsapp_stats():
-    """Get WhatsApp bot statistics"""
-    # TODO: Implement with real database tracking
-    return {
-        "connection_status": (await whatsapp_bot.check_connection()).get("connected", False),
-        "messages_processed": 0,
-        "auto_replies": 0,
-        "reminders_sent": 0,
-        "bills_shared": 0,
-        "last_message": None
-    }
-
-
-# ==================== USER MANAGEMENT FOR WHATSAPP BOT ====================
-
-# In-memory user store (replace with DB in production)
-whatsapp_users = {}
-
-
-class WhatsAppUserRegister(BaseModel):
-    """WhatsApp user registration"""
-    phone: str
-    store_name: str
-    user_name: str
-
-
-class ProcessMessageRequest(BaseModel):
-    """Process incoming message"""
-    phone: str
-    message: str
-
-
-@router.get("/user/{phone}")
-async def get_whatsapp_user(phone: str):
-    """Check if user is registered via WhatsApp"""
-    # Clean phone number
-    clean_phone = phone.replace("+", "").replace(" ", "").replace("-", "")
-    
-    if clean_phone in whatsapp_users:
-        return {"user": whatsapp_users[clean_phone]}
-    
-    # TODO: Check database
-    return {"user": None}
-
-
-@router.post("/register")
-async def register_whatsapp_user(request: WhatsAppUserRegister):
-    """Register a new user via WhatsApp"""
-    clean_phone = request.phone.replace("+", "").replace(" ", "").replace("-", "")
-    
-    user = {
-        "phone": clean_phone,
-        "name": request.user_name,
-        "store": request.store_name,
-        "registered_at": datetime.now().isoformat(),
-        "plan": "free_trial"
-    }
-    
-    whatsapp_users[clean_phone] = user
-    
-    # TODO: Save to database
-    logger.info(f"New WhatsApp user registered: {clean_phone} - {request.store_name}")
-    
-    return {"success": True, "user": user}
-
-
-@router.post("/process")
-async def process_whatsapp_message(request: ProcessMessageRequest):
-    """Process incoming WhatsApp message and return response"""
-    try:
-        response = await whatsapp_bot.process_incoming_message(
-            request.phone, 
-            request.message
-        )
-        return {"response": response}
-    except Exception as e:
-        logger.error(f"Error processing message: {e}")
-        return {"response": "Sorry, something went wrong. Please try again."}
-
-
-@router.get("/connected-users")
-async def get_connected_users():
-    """Get list of connected WhatsApp users"""
-    return {
-        "total": len(whatsapp_users),
-        "users": list(whatsapp_users.values())
     }

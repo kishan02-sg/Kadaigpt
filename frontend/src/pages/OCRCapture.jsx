@@ -176,6 +176,13 @@ export default function OCRCapture({ addToast, setCurrentPage }) {
                         )}
                     </div>
 
+                    {result?.isDemo && (
+                        <div className="ocr-banner ocr-banner-demo">
+                            <AlertTriangle size={18} />
+                            <span>{t('ocr.demoWarning', 'Demo data — Gemini API key not configured, these items are simulated')}</span>
+                        </div>
+                    )}
+
                     {items.length === 0 ? (
                         <div className="ocr-empty">
                             <AlertTriangle size={32} />
@@ -400,6 +407,11 @@ export default function OCRCapture({ addToast, setCurrentPage }) {
                     background: rgba(239, 68, 68, 0.1);
                     border: 1px solid rgba(239, 68, 68, 0.3);
                     color: #ef4444;
+                }
+                .ocr-banner-demo {
+                    background: rgba(234, 179, 8, 0.1);
+                    border: 1px solid rgba(234, 179, 8, 0.35);
+                    color: #ca8a04;
                 }
                 .ocr-results-header {
                     display: flex;

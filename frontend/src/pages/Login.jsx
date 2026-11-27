@@ -1,11 +1,9 @@
-import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { useState, lazy, Suspense } from 'react'
 import { ShoppingCart, Mail, Lock, User, ArrowRight, Loader2, Sparkles, Zap, Shield, Wifi, Eye, EyeOff, Square, CheckSquare, Building, Users, X } from 'lucide-react'
 import api from '../services/api'
-import LegalPages from './LegalPages'
+const LegalPages = lazy(() => import('./LegalPages'))
 
 export default function Login({ onLogin }) {
-  const { t } = useTranslation()
   const [isLogin, setIsLogin] = useState(true)
   const [loginTab, setLoginTab] = useState('owner') // 'owner' or 'staff'
   const [loading, setLoading] = useState(false)
@@ -23,6 +21,7 @@ export default function Login({ onLogin }) {
   // Forgot password state (OTP-based)
   const [showForgotPassword, setShowForgotPassword] = useState(false)
   const [forgotPhone, setForgotPhone] = useState('')
+  const [forgotMode, setForgotMode] = useState('email') // 'email' | 'phone'
   const [forgotEmail, setForgotEmail] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -137,13 +136,12 @@ export default function Login({ onLogin }) {
         <div className="login-brand">
           <div className="brand-content">
             <div className="brand-logo">
-              <ShoppingCart size={40} />
+              <img src="/icons/icon-96x96.png" alt="" width="64" height="64" />
             </div>
             <h1>KadaiGPT</h1>
-            <p className="tagline">AI-Powered Retail Intelligence</p>
+            <p className="tagline">Run your store in one place</p>
             <p className="description">
-              Smart billing, inventory management, and analytics for your retail store.
-              WhatsApp integration, works offline, and GST compliant.
+              Create bills, track stock, and keep customer balances up to date.
             </p>
 
             <div className="features-grid">
@@ -155,20 +153,6 @@ export default function Login({ onLogin }) {
               ))}
             </div>
 
-            <div className="trust-badges">
-              <div className="badge-item">
-                <span className="badge-number">10,000+</span>
-                <span className="badge-text">Bills Processed</span>
-              </div>
-              <div className="badge-item">
-                <span className="badge-number">500+</span>
-                <span className="badge-text">Happy Stores</span>
-              </div>
-              <div className="badge-item">
-                <span className="badge-number">99.9%</span>
-                <span className="badge-text">Uptime</span>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -359,7 +343,7 @@ export default function Login({ onLogin }) {
                     <input type="checkbox" id="rememberme" name="rememberme" />
                     <span>Remember me</span>
                   </label>
-                  <button type="button" className="forgot-link" onClick={() => { setShowForgotPassword(true); setForgotStep(1); setForgotEmail(''); setForgotMessage(''); setForgotError(''); setOtpCode(''); setNewPassword(''); setOtpPreview('') }}>
+                  <button type="button" className="forgot-link" onClick={() => { setShowForgotPassword(true); setForgotMode('email'); setForgotStep(1); setForgotEmail(''); setForgotPhone(''); setForgotMessage(''); setForgotError(''); setOtpCode(''); setNewPassword(''); setOtpPreview('') }}>
                     Forgot password?
                   </button>
                 </div>
@@ -418,7 +402,9 @@ export default function Login({ onLogin }) {
             >
               <X size={18} />
             </button>
-            <LegalPages page={legalView} onBack={() => setLegalView(null)} />
+            <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading…</div>}>
+              <LegalPages page={legalView} onBack={() => setLegalView(null)} />
+            </Suspense>
           </div>
         </div>
       )}
@@ -437,7 +423,27 @@ export default function Login({ onLogin }) {
               {forgotMessage && <div style={{ background: '#dcfce7', color: '#166534', padding: '12px 16px', borderRadius: '8px', marginBottom: '16px', fontSize: '0.9rem' }}>{forgotMessage}</div>}
               {forgotError && <div className="error-alert">{forgotError}</div>}
 
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+                <button
+                  type="button"
+                  className={`btn ${forgotMode === 'email' ? 'btn-primary' : 'btn-secondary'} w-full`}
+                  style={{ flex: 1 }}
+                  onClick={() => { setForgotMode('email'); setForgotStep(1); setForgotError(''); setForgotMessage(''); setOtpPreview(''); setOtpCode(''); setNewPassword('') }}
+                >
+                  Reset via Email
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${forgotMode === 'phone' ? 'btn-primary' : 'btn-secondary'} w-full`}
+                  style={{ flex: 1 }}
+                  onClick={() => { setForgotMode('phone'); setForgotStep(1); setForgotError(''); setForgotMessage(''); setOtpPreview(''); setOtpCode(''); setNewPassword('') }}
+                >
+                  Reset via Phone
+                </button>
+              </div>
+
               {forgotStep === 1 ? (
+                forgotMode === 'email' ? (
                 <>
                   <p style={{ marginBottom: '16px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
                     Enter your registered email. We'll send a verification code to confirm your identity.
@@ -473,11 +479,46 @@ export default function Login({ onLogin }) {
               ) : (
                 <>
                   <p style={{ marginBottom: '16px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-                    Enter the code sent to your email and set a new password.
+                    Enter your registered phone number. We'll send a verification code to confirm your identity.
+                  </p>
+                  <div className="form-group">
+                    <label className="form-label">Phone Number</label>
+                    <input
+                      type="tel"
+                      className="form-input"
+                      value={forgotPhone}
+                      onChange={e => setForgotPhone(e.target.value.replace(/[^\d+ ]/g, ''))}
+                      placeholder="10-digit mobile number"
+                      autoFocus
+                    />
+                  </div>
+                  <button
+                    className="btn btn-primary w-full"
+                    disabled={forgotLoading || forgotPhone.replace(/\D/g, '').length < 10}
+                    onClick={async () => {
+                      setForgotLoading(true); setForgotError('');
+                      try {
+                        const data = await api.forgotPasswordPhone(forgotPhone);
+                        setOtpPreview(data && data.demo_mode ? (data.demo_otp_hint || '') : '');
+                        setForgotMessage('If that phone number is registered, a code has been sent.');
+                        setForgotStep(2);
+                      } catch (err) {
+                        setForgotError(err.message || 'Failed to send code');
+                      } finally { setForgotLoading(false) }
+                    }}
+                  >
+                    {forgotLoading ? 'Sending...' : 'Send Code'}
+                  </button>
+                </>
+              )
+            ) : (
+                <>
+                  <p style={{ marginBottom: '16px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                    {forgotMode === 'email' ? 'Enter the code sent to your email and set a new password.' : 'Enter the code sent to your phone and set a new password.'}
                   </p>
                   {otpPreview && (
                     <div style={{ background: 'rgba(59,130,246,0.1)', color: '#3b82f6', padding: '10px 14px', borderRadius: '8px', marginBottom: '16px', fontSize: '0.85rem', textAlign: 'center' }}>
-                      🧪 Test OTP: <strong style={{ fontSize: '1.2rem', letterSpacing: '3px' }}>{otpPreview}</strong>
+                      ⚠️ SMS isn't connected yet — use this temporary code: <strong style={{ fontSize: '1.2rem', letterSpacing: '3px' }}>{otpPreview}</strong>
                     </div>
                   )}
                   <div className="form-group">
@@ -514,7 +555,11 @@ export default function Login({ onLogin }) {
                     onClick={async () => {
                       setForgotLoading(true); setForgotError('');
                       try {
-                        await api.verifyEmailOtpReset(forgotEmail, otpCode, newPassword);
+                        if (forgotMode === 'email') {
+                          await api.verifyEmailOtpReset(forgotEmail, otpCode, newPassword);
+                        } else {
+                          await api.verifyOTPReset(forgotPhone, otpCode, newPassword);
+                        }
                         setForgotMessage('Password reset successfully! You can now login.');
                         setTimeout(() => { setShowForgotPassword(false); setForgotStep(1); setOtpCode(''); setNewPassword('') }, 2000);
                       } catch (err) {
@@ -529,7 +574,7 @@ export default function Login({ onLogin }) {
                     style={{ marginTop: '12px', background: 'none', border: 'none', color: 'var(--text-tertiary)', cursor: 'pointer', fontSize: '0.85rem', width: '100%', textAlign: 'center' }}
                     onClick={() => { setForgotStep(1); setForgotError(''); setForgotMessage(''); setOtpPreview('') }}
                   >
-                    ← Change email
+                    ← Change {forgotMode === 'email' ? 'email' : 'phone'}
                   </button>
                 </>
               )}
@@ -548,13 +593,13 @@ export default function Login({ onLogin }) {
           justify-content: center;
           padding: 20px;
           padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
-          background: linear-gradient(135deg, var(--bg-primary) 0%, #1a1a2e 100%);
+          background: var(--bg-primary);
           box-sizing: border-box;
         }
         
         .login-container {
           display: grid;
-          grid-template-columns: 1.2fr 1fr;
+          grid-template-columns: 1fr 1.05fr;
           max-width: 1100px;
           width: 100%;
           background: var(--bg-secondary);
@@ -589,8 +634,8 @@ export default function Login({ onLogin }) {
         }
         
         .login-brand {
-          background: var(--gradient-primary);
-          padding: 48px;
+          background: #12302a;
+          padding: clamp(36px, 6vw, 80px);
           display: flex;
           align-items: center;
           position: relative;
@@ -677,29 +722,6 @@ export default function Login({ onLogin }) {
           background: rgba(255,255,255,0.1); 
           padding: 12px 14px;
           border-radius: var(--radius-lg);
-        }
-        
-        .trust-badges { 
-          display: flex; 
-          gap: 24px; 
-          padding-top: 24px; 
-          border-top: 1px solid rgba(255,255,255,0.2); 
-        }
-        
-        .badge-item { 
-          display: flex; 
-          flex-direction: column; 
-        }
-        
-        .badge-number { 
-          color: white; 
-          font-size: 1.5rem; 
-          font-weight: 800; 
-        }
-        
-        .badge-text { 
-          color: rgba(255,255,255,0.7); 
-          font-size: 0.75rem; 
         }
         
         /* Form Section */

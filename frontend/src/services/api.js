@@ -250,10 +250,6 @@ class ApiService {
         return data
     }
 
-    async getProfile() {
-        return this.request('/auth/me')
-    }
-
     logout() {
         this.token = null
         // Clear all auth and user data from localStorage
@@ -377,61 +373,10 @@ class ApiService {
     }
 
     // Dashboard endpoints
-    async getDashboardStats() {
-        return this.request('/dashboard/stats')
-    }
-
-    async getDashboardActivity() {
-        return this.request('/dashboard/activity')
-    }
-
-    async getDashboardInsights() {
-        return this.request('/dashboard/insights')
-    }
-
     // ==================== CUSTOMER ENDPOINTS ====================
-
-    async getCustomers(search = '') {
-        const params = search ? `?search=${encodeURIComponent(search)}` : ''
-        return this.request(`/customers${params}`)
-    }
 
     async getCustomer(customerId) {
         return this.request(`/customers/${customerId}`)
-    }
-
-    async createCustomer(data) {
-        return this.request('/customers', {
-            method: 'POST',
-            body: JSON.stringify(data),
-        })
-    }
-
-    async updateCustomer(customerId, data) {
-        return this.request(`/customers/${customerId}`, {
-            method: 'PUT',
-            body: JSON.stringify(data),
-        })
-    }
-
-    async deleteCustomer(customerId) {
-        return this.request(`/customers/${customerId}`, {
-            method: 'DELETE',
-        })
-    }
-
-    async recordPayment(customerId, amount) {
-        return this.request(`/customers/${customerId}/payment`, {
-            method: 'POST',
-            body: JSON.stringify({ amount }),
-        })
-    }
-
-    async addCredit(customerId, amount, notes = '') {
-        return this.request(`/customers/${customerId}/credit`, {
-            method: 'POST',
-            body: JSON.stringify({ amount, notes }),
-        })
     }
 
     async getCustomerStats() {
@@ -440,30 +385,8 @@ class ApiService {
 
     // Analytics endpoint
     async getAnalytics(period = 'week') {
-        try {
-            return await this.request(`/analytics/sales/overview?period=${period}`)
-        } catch (error) {
-            // Return computed analytics from bills if endpoint doesn't exist
-            console.log('Analytics endpoint not available, computing from bills')
-            const bills = await this.getBills()
-            const now = new Date()
-            const periodDays = period === 'week' ? 7 : period === 'month' ? 30 : 1
-            const startDate = new Date(now.getTime() - periodDays * 24 * 60 * 60 * 1000)
-
-            const filteredBills = bills.filter(b => new Date(b.created_at) >= startDate)
-            const totalSales = filteredBills.reduce((sum, b) => sum + (b.total || 0), 0)
-
-            return {
-                total_sales: totalSales,
-                total_bills: filteredBills.length,
-                avg_bill_value: filteredBills.length > 0 ? totalSales / filteredBills.length : 0,
-                growth: Math.random() * 20 - 5, // Placeholder
-                top_products: [],
-                sales_by_day: [],
-                sales_by_hour: [],
-                payment_breakdown: { cash: totalSales * 0.4, upi: totalSales * 0.4, card: totalSales * 0.1, credit: totalSales * 0.1 }
-            }
-        }
+        const params = new URLSearchParams({ period })
+        return this.request('/analytics/sales/overview?' + params)
     }
 
     // Products endpoints
@@ -619,11 +542,18 @@ class ApiService {
     }
 
     // Customer endpoints
-    async getCustomers() {
+    async getCustomers(search = '') {
+        const query = search.trim()
+        const params = query ? '?' + new URLSearchParams({ search: query }) : ''
         try {
-            return await this.request('/customers')
+            return await this.request('/customers' + params)
         } catch {
-            return await offlineStorage.getAll('customers')
+            const customers = await offlineStorage.getAll('customers')
+            const term = query.toLowerCase()
+            if (!term) return customers
+            return customers.filter(customer =>
+                [customer.name, customer.phone].some(value => value?.toLowerCase().includes(term))
+            )
         }
     }
 
@@ -652,10 +582,14 @@ class ApiService {
         })
     }
 
-    async addCredit(customerId, amount) {
+    async getCreditHistory(customerId) {
+        return this.request(`/customers/${customerId}/credit/history`)
+    }
+
+    async addCredit(customerId, amount, notes = '') {
         return this.request(`/customers/${customerId}/credit`, {
             method: 'POST',
-            body: JSON.stringify({ amount }),
+            body: JSON.stringify({ amount, notes }),
         })
     }
 
@@ -733,17 +667,6 @@ class ApiService {
     // WhatsApp Bot endpoints
     async getWhatsAppTemplates() {
         return this.request('/whatsapp/templates')
-    }
-
-    async getWhatsAppStats() {
-        return this.request('/whatsapp/stats')
-    }
-
-    async sendWhatsAppMessage(phone, message) {
-        return this.request('/whatsapp/send', {
-            method: 'POST',
-            body: JSON.stringify({ phone, message }),
-        })
     }
 
     async sendBulkReminders(customerIds) {
@@ -944,7 +867,7 @@ class ApiService {
     async getAgentSuggestions() {
         try {
             return await this.request('/agents/suggestions')
-        } catch (error) {
+        } catch {
             return { suggestions: [], count: 0 }
         }
     }
@@ -961,60 +884,6 @@ class ApiService {
                 agent: agentType,
                 response: { message: error.message || "Couldn't reach the AI assistant. Please try again." },
                 actions_taken: 0
-            }
-        }
-    }
-
-    async getSalesForecast(daysAhead = 7, storeId = 1) {
-        try {
-            return await this.request(`/agents/analytics/forecast?days_ahead=${daysAhead}&store_id=${storeId}`)
-        } catch (error) {
-            return {
-                forecast: Array(daysAhead).fill(0).map((_, i) => ({
-                    date: new Date(Date.now() + i * 86400000).toISOString().split('T')[0],
-                    predicted_sales: 15000 + Math.random() * 10000
-                })),
-                confidence: 0.82
-            }
-        }
-    }
-
-    async getAIInsights(storeId = 1) {
-        try {
-            return await this.request(`/agents/analytics/insights?store_id=${storeId}`)
-        } catch (error) {
-            return {
-                insights: [
-                    { icon: '📈', title: 'Sales Trend', text: 'Weekend sales 32% higher than weekdays' },
-                    { icon: '🎯', title: 'Best Seller', text: 'Basmati Rice is your top product' }
-                ]
-            }
-        }
-    }
-
-    async getInventoryAnalysis(storeId = 1) {
-        try {
-            return await this.request(`/agents/inventory/analysis?store_id=${storeId}`)
-        } catch (error) {
-            return {
-                low_stock_count: 3,
-                overstock_count: 1,
-                recommendations: []
-            }
-        }
-    }
-
-    async processVoiceCommand(text, language = 'en', storeId = 1) {
-        try {
-            return await this.request(`/agents/voice/process?store_id=${storeId}`, {
-                method: 'POST',
-                body: JSON.stringify({ text, language })
-            })
-        } catch (error) {
-            return {
-                intent: 'unknown',
-                response: 'Voice command processed',
-                action: null
             }
         }
     }

@@ -22,6 +22,16 @@ from app.config import settings
 
 router = APIRouter(prefix="/ocr", tags=["OCR Processing"])
 
+# A scan processed without a configured Gemini model returns simulated demo
+# items. Label it so callers/UI never present it as a real extraction - mirrors
+# the `_mark_demo` / `is_demo` / `demo_note` convention in routers/agents.py.
+OCR_DEMO_NOTE = "Demo data - Gemini API key isn't configured, so these items are simulated, not read from your bill"
+
+
+def _mark_demo(data: dict) -> dict:
+    """Tag an OCR response produced by the simulated (no-Gemini) demo path."""
+    return {**data, "is_demo": True, "demo_note": OCR_DEMO_NOTE}
+
 
 @router.post("/process", response_model=dict)
 async def process_handwritten_bill(
@@ -128,7 +138,7 @@ async def process_handwritten_bill(
     await db.commit()
     await db.refresh(handwritten_bill)
     
-    return {
+    payload = {
         "success": result.success,
         "ocr_id": handwritten_bill.id,
         "raw_text": result.raw_text,
@@ -151,6 +161,7 @@ async def process_handwritten_bill(
         "suggestions": result.suggestions,
         "processing_time_ms": result.processing_time_ms
     }
+    return _mark_demo(payload) if result.is_demo else payload
 
 
 @router.post("/process-base64", response_model=dict)
@@ -191,7 +202,7 @@ async def process_handwritten_bill_base64(
         language_hint=language
     )
     
-    return {
+    payload = {
         "success": result.success,
         "items": [
             {
@@ -210,6 +221,7 @@ async def process_handwritten_bill_base64(
         "suggestions": result.suggestions,
         "processing_time_ms": result.processing_time_ms
     }
+    return _mark_demo(payload) if result.is_demo else payload
 
 
 @router.get("/history", response_model=List[HandwrittenBillResponse])

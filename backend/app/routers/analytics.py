@@ -5,255 +5,282 @@ Business intelligence, reporting, and predictive analytics
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, desc
-from datetime import datetime, timedelta
-from typing import List, Optional, Dict, Any
-import logging
+from sqlalchemy import select, func, and_
+from datetime import date as CalendarDate
+from datetime import datetime, time, timedelta, timezone
+from typing import Optional
 import random
 
 from app.database import get_db
 from app.routers.auth import get_current_user
-from app.models import User, UserRole
+from app.models import Bill, BillItem, BillStatus, Category, PaymentMethod, Product, User, UserRole
 from app.rbac import require_min_role
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
-logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════════
 # Sales Analytics
 # ═══════════════════════════════════════════════════════════════════
 
+STORE_TZ = timezone(timedelta(hours=5, minutes=30))
+PAYMENT_LABELS = {
+    PaymentMethod.CASH: ("Cash", "#22c55e"),
+    PaymentMethod.UPI: ("UPI", "#3b82f6"),
+    PaymentMethod.CARD: ("Card", "#8b5cf6"),
+    PaymentMethod.CREDIT: ("Credit", "#f59e0b"),
+}
+DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _utc(value: datetime) -> datetime:
+    # SQLite returns naive UTC timestamps for timezone-aware ORM columns.
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _period_bounds(period: str, now: datetime) -> tuple[datetime, datetime]:
+    """Return the previous and current calendar period starts in store time."""
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if period in {"day", "today"}:
+        return midnight - timedelta(days=1), midnight
+    if period == "week":
+        start = midnight - timedelta(days=midnight.weekday())
+        return start - timedelta(weeks=1), start
+    if period == "quarter":
+        start = midnight.replace(month=((midnight.month - 1) // 3) * 3 + 1, day=1)
+        previous = (start - timedelta(days=1)).replace(month=10 if start.month == 1 else start.month - 3, day=1)
+        return previous, start
+    if period == "year":
+        start = midnight.replace(month=1, day=1)
+        return start.replace(year=start.year - 1), start
+    start = midnight.replace(day=1)
+    return (start - timedelta(days=1)).replace(day=1), start
+
+
+def _completed_sales(store_id: int, start: datetime, end: datetime):
+    return (
+        Bill.store_id == store_id,
+        Bill.status == BillStatus.COMPLETED,
+        Bill.bill_date >= start.astimezone(timezone.utc),
+        Bill.bill_date < end.astimezone(timezone.utc),
+    )
+
+
+async def _top_products(db: AsyncSession, filters, limit: int):
+    quantity = func.sum(BillItem.quantity)
+    revenue = func.sum(BillItem.total)
+    rows = await db.execute(
+        select(BillItem.product_name, Category.name, quantity, revenue)
+        .join(Bill, Bill.id == BillItem.bill_id)
+        .outerjoin(Product, and_(Product.id == BillItem.product_id, Product.store_id == Bill.store_id))
+        .outerjoin(Category, and_(Category.id == Product.category_id, Category.store_id == Bill.store_id))
+        .where(*filters)
+        .group_by(BillItem.product_id, BillItem.product_name, Category.name)
+        .order_by(quantity.desc(), BillItem.product_name)
+        .limit(limit)
+    )
+    return [
+        {"rank": rank, "name": name, "category": category or "Uncategorized",
+         "quantity_sold": count, "revenue": round(amount, 2)}
+        for rank, (name, category, count, amount) in enumerate(rows, 1)
+    ]
+
+
 @router.get("/sales/overview")
 async def get_sales_overview(
-    period: str = Query("month", enum=["day", "week", "month", "quarter", "year"]),
+    period: str = Query("month", pattern="^(today|day|week|month|quarter|year)$"),
     current_user: User = Depends(require_min_role(UserRole.MANAGER)),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
-    """Get sales overview with comparisons"""
-    try:
-        # Calculate date ranges
-        now = datetime.utcnow()
-        if period == "day":
-            current_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-            previous_start = current_start - timedelta(days=1)
-        elif period == "week":
-            current_start = now - timedelta(days=now.weekday())
-            previous_start = current_start - timedelta(weeks=1)
-        elif period == "month":
-            current_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-            previous_start = (current_start - timedelta(days=1)).replace(day=1)
-        elif period == "quarter":
-            quarter = (now.month - 1) // 3
-            current_start = now.replace(month=quarter * 3 + 1, day=1, hour=0, minute=0, second=0, microsecond=0)
-            previous_start = current_start - timedelta(days=90)
-        else:  # year
-            current_start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
-            previous_start = current_start.replace(year=current_start.year - 1)
-        
-        # Generate realistic demo data
-        current_sales = random.randint(50000, 200000)
-        previous_sales = int(current_sales * random.uniform(0.8, 1.1))
-        
-        change_percent = ((current_sales - previous_sales) / previous_sales * 100) if previous_sales else 0
-        
-        return {
-            "period": period,
-            "current": {
-                "start_date": current_start.isoformat(),
-                "end_date": now.isoformat(),
-                "total_sales": current_sales,
-                "total_bills": random.randint(100, 500),
-                "average_bill_value": current_sales // random.randint(100, 300),
-                "unique_customers": random.randint(50, 200)
-            },
-            "previous": {
-                "total_sales": previous_sales,
-                "total_bills": random.randint(90, 450)
-            },
-            "change": {
-                "sales_change": change_percent,
-                "trend": "up" if change_percent > 0 else "down"
-            }
-        }
-    except Exception as e:
-        logger.error(f"Error getting sales overview: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    """Get completed sales and a comparison with the previous period."""
+    now = datetime.now(STORE_TZ)
+    previous_start, start = _period_bounds(period, now)
+    filters = _completed_sales(current_user.store_id, start, now)
+    rows = (await db.execute(
+        select(Bill.bill_date, Bill.total_amount, Bill.payment_method, Bill.customer_phone).where(*filters)
+    )).all()
+    previous_sales, previous_count = (await db.execute(
+        select(func.coalesce(func.sum(Bill.total_amount), 0), func.count(Bill.id))
+        .where(*_completed_sales(current_user.store_id, previous_start, start))
+    )).one()
+
+    days = dict.fromkeys(DAY_NAMES, 0.0)
+    hours = dict.fromkeys(range(24), 0.0)
+    payments = {method.value.lower(): 0.0 for method in PAYMENT_LABELS}
+    phones = set()
+    for timestamp, amount, method, phone in rows:
+        local = _utc(timestamp).astimezone(STORE_TZ)
+        days[DAY_NAMES[local.weekday()]] += amount
+        hours[local.hour] += amount
+        if method:
+            payments[method.value.lower()] += amount
+        if phone:
+            phones.add(phone)
+
+    total_sales = round(sum(row.total_amount for row in rows), 2)
+    growth = round((total_sales - previous_sales) / previous_sales * 100, 1) if previous_sales else 0
+    top_products = await _top_products(db, filters, 5)
+    average = round(total_sales / len(rows), 2) if rows else 0
+    return {
+        "period": period,
+        "data_source": "store",
+        "total_sales": total_sales,
+        "total_bills": len(rows),
+        "avg_bill_value": average,
+        "growth": growth,
+        "top_products": [
+            {"name": row["name"], "quantity": row["quantity_sold"]} for row in top_products
+        ],
+        "sales_by_day": [{"day": day, "sales": round(value, 2)} for day, value in days.items()],
+        "sales_by_hour": [{"hour": f"{hour:02d}:00", "sales": round(value, 2)} for hour, value in hours.items()],
+        "payment_breakdown": {key: round(value, 2) for key, value in payments.items()},
+        "current": {
+            "start_date": start.isoformat(), "end_date": now.isoformat(),
+            "total_sales": total_sales, "total_bills": len(rows),
+            "average_bill_value": average, "unique_customers": len(phones),
+        },
+        "previous": {"total_sales": round(previous_sales, 2), "total_bills": previous_count},
+        "change": {"sales_change": growth, "trend": "up" if growth > 0 else "down" if growth < 0 else "flat"},
+    }
 
 
 @router.get("/sales/hourly")
 async def get_hourly_sales(
-    date: Optional[str] = None,
-    current_user: User = Depends(get_current_user)
+    date: Optional[CalendarDate] = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Get hourly sales distribution"""
-    # Generate hourly data
-    hours = []
-    peak_hour = random.choice([10, 11, 12, 17, 18, 19])
-    
-    for hour in range(24):
-        if 6 <= hour <= 22:  # Business hours
-            base = random.randint(1000, 5000)
-            if abs(hour - peak_hour) <= 1:
-                base = int(base * 1.5)  # Peak hours
-            elif hour >= 20:
-                base = int(base * 0.7)  # Evening decline
-        else:
-            base = random.randint(0, 500)  # Off hours
-        
-        hours.append({
-            "hour": f"{hour:02d}:00",
-            "sales": base,
-            "bills": base // random.randint(300, 600)
-        })
-    
+    """Get hourly completed sales for a store-local calendar day."""
+    sales_day = date or datetime.now(STORE_TZ).date()
+    start = datetime.combine(sales_day, time.min, tzinfo=STORE_TZ)
+    rows = await db.execute(
+        select(Bill.bill_date, Bill.total_amount)
+        .where(*_completed_sales(current_user.store_id, start, start + timedelta(days=1)))
+    )
+    hours = [{"hour": f"{hour:02d}:00", "sales": 0.0, "bills": 0} for hour in range(24)]
+    for timestamp, amount in rows:
+        bucket = hours[_utc(timestamp).astimezone(STORE_TZ).hour]
+        bucket["sales"] += amount
+        bucket["bills"] += 1
+    for bucket in hours:
+        bucket["sales"] = round(bucket["sales"], 2)
+    peak = max(hours, key=lambda bucket: bucket["sales"])
     return {
-        "date": date or datetime.utcnow().date().isoformat(),
-        "hourly_data": hours,
-        "peak_hour": f"{peak_hour:02d}:00",
-        "total_sales": sum(h["sales"] for h in hours)
+        "date": sales_day.isoformat(), "data_source": "store", "hourly_data": hours,
+        "peak_hour": peak["hour"] if peak["sales"] > 0 else None,
+        "total_sales": round(sum(bucket["sales"] for bucket in hours), 2),
     }
 
 
 @router.get("/sales/by-payment")
 async def get_sales_by_payment_method(
-    period: str = Query("month", enum=["week", "month", "quarter"]),
-    current_user: User = Depends(get_current_user)
+    period: str = Query("month", pattern="^(week|month|quarter)$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Get sales breakdown by payment method"""
-    total = random.randint(100000, 500000)
-    
-    cash_pct = random.uniform(0.35, 0.50)
-    upi_pct = random.uniform(0.30, 0.45)
-    card_pct = random.uniform(0.05, 0.15)
-    credit_pct = 1 - cash_pct - upi_pct - card_pct
-    
+    now = datetime.now(STORE_TZ)
+    _, start = _period_bounds(period, now)
+    amounts = dict((await db.execute(
+        select(Bill.payment_method, func.sum(Bill.total_amount))
+        .where(*_completed_sales(current_user.store_id, start, now))
+        .group_by(Bill.payment_method)
+    )).all())
+    total = sum(amounts.values())
     return {
-        "period": period,
-        "total_sales": total,
+        "period": period, "data_source": "store", "total_sales": round(total, 2),
         "breakdown": [
-            {"method": "Cash", "amount": int(total * cash_pct), "percentage": round(cash_pct * 100, 1), "color": "#22c55e"},
-            {"method": "UPI", "amount": int(total * upi_pct), "percentage": round(upi_pct * 100, 1), "color": "#3b82f6"},
-            {"method": "Card", "amount": int(total * card_pct), "percentage": round(card_pct * 100, 1), "color": "#8b5cf6"},
-            {"method": "Credit", "amount": int(total * credit_pct), "percentage": round(credit_pct * 100, 1), "color": "#f59e0b"}
-        ]
+            {"method": label, "amount": round(amounts.get(method, 0), 2),
+             "percentage": round(amounts.get(method, 0) / total * 100, 1) if total else 0,
+             "color": color}
+            for method, (label, color) in PAYMENT_LABELS.items()
+        ],
     }
 
-
-# ═══════════════════════════════════════════════════════════════════
-# Product Analytics
-# ═══════════════════════════════════════════════════════════════════
 
 @router.get("/products/top-selling")
 async def get_top_selling_products(
     limit: int = Query(10, ge=1, le=50),
-    period: str = Query("month", enum=["week", "month", "quarter"]),
-    current_user: User = Depends(get_current_user)
+    period: str = Query("month", pattern="^(week|month|quarter)$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Get top selling products"""
-    products = [
-        {"name": "Basmati Rice 5kg", "category": "Grains"},
-        {"name": "Toor Dal 1kg", "category": "Pulses"},
-        {"name": "Sugar 1kg", "category": "Essentials"},
-        {"name": "Refined Oil 1L", "category": "Oils"},
-        {"name": "Wheat Flour 5kg", "category": "Grains"},
-        {"name": "Tea 250g", "category": "Beverages"},
-        {"name": "Milk 500ml", "category": "Dairy"},
-        {"name": "Salt 1kg", "category": "Essentials"},
-        {"name": "Coffee 200g", "category": "Beverages"},
-        {"name": "Ghee 500g", "category": "Dairy"}
-    ]
-    
-    top_products = []
-    for i, p in enumerate(products[:limit]):
-        qty = random.randint(50, 200) * (10 - i)
-        price = random.randint(50, 500)
-        top_products.append({
-            "rank": i + 1,
-            "name": p["name"],
-            "category": p["category"],
-            "quantity_sold": qty,
-            "revenue": qty * price,
-            "growth": round(random.uniform(-10, 25), 1)
-        })
-    
-    return {
-        "period": period,
-        "products": top_products,
-        "total_revenue": sum(p["revenue"] for p in top_products)
-    }
+    now = datetime.now(STORE_TZ)
+    _, start = _period_bounds(period, now)
+    filters = _completed_sales(current_user.store_id, start, now)
+    products = await _top_products(db, filters, limit)
+    total = await db.scalar(
+        select(func.coalesce(func.sum(BillItem.total), 0)).join(Bill).where(*filters)
+    )
+    return {"period": period, "data_source": "store", "products": products, "total_revenue": round(total, 2)}
 
 
 @router.get("/products/slow-moving")
 async def get_slow_moving_products(
     limit: int = Query(10, ge=1, le=50),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Get slow-moving products that need attention"""
-    products = [
-        {"name": "Premium Olive Oil 500ml", "days_since_last_sale": 15, "stock": 12},
-        {"name": "Organic Honey 500g", "days_since_last_sale": 12, "stock": 8},
-        {"name": "Imported Pasta 500g", "days_since_last_sale": 10, "stock": 25},
-        {"name": "Exotic Spice Mix 100g", "days_since_last_sale": 8, "stock": 15},
-        {"name": "Specialty Coffee 250g", "days_since_last_sale": 7, "stock": 10}
-    ]
-    
+    """Find stocked items with no completed sale in the last seven days."""
+    now = datetime.now(timezone.utc)
+    last_sold = (
+        select(BillItem.product_id.label("product_id"), func.max(Bill.bill_date).label("sold_at"))
+        .join(Bill)
+        .where(Bill.store_id == current_user.store_id, Bill.status == BillStatus.COMPLETED)
+        .group_by(BillItem.product_id)
+        .subquery()
+    )
+    activity = func.coalesce(last_sold.c.sold_at, Product.created_at)
+    rows = await db.execute(
+        select(Product.name, Product.current_stock, last_sold.c.sold_at)
+        .outerjoin(last_sold, last_sold.c.product_id == Product.id)
+        .where(
+            Product.store_id == current_user.store_id,
+            Product.is_active.is_(True),
+            Product.current_stock > 0,
+            activity <= now - timedelta(days=7),
+        )
+        .order_by(activity, Product.id)
+        .limit(limit)
+    )
     return {
-        "products": products[:limit],
-        "recommendations": [
-            "Consider offering bundle discounts for slow-moving items",
-            "Add these products to promotional displays",
-            "Review if pricing is competitive"
-        ]
+        "data_source": "store",
+        "products": [
+            {"name": name, "stock": stock, "days_since_last_sale": (now - _utc(sold)).days if sold else None}
+            for name, stock, sold in rows
+        ],
+        "recommendations": ["Review stock and reorder quantities for slow-moving items"],
     }
 
 
 @router.get("/products/categories")
 async def get_category_performance(
-    period: str = Query("month", enum=["week", "month", "quarter"]),
-    current_user: User = Depends(get_current_user)
+    period: str = Query("month", pattern="^(week|month|quarter)$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Get category-wise performance"""
-    categories = [
-        {"name": "Grains & Cereals", "color": "#22c55e"},
-        {"name": "Pulses & Lentils", "color": "#3b82f6"},
-        {"name": "Oils & Ghee", "color": "#f59e0b"},
-        {"name": "Dairy Products", "color": "#8b5cf6"},
-        {"name": "Beverages", "color": "#ec4899"},
-        {"name": "Snacks", "color": "#06b6d4"},
-        {"name": "Personal Care", "color": "#f97316"},
-        {"name": "Household", "color": "#6366f1"}
-    ]
-    
-    total = random.randint(200000, 500000)
-    category_data = []
-    remaining = total
-    
-    for i, cat in enumerate(categories):
-        if i == len(categories) - 1:
-            amount = remaining
-        else:
-            amount = int(remaining * random.uniform(0.1, 0.3))
-            remaining -= amount
-        
-        category_data.append({
-            **cat,
-            "revenue": amount,
-            "percentage": round(amount / total * 100, 1),
-            "products_sold": amount // random.randint(100, 300),
-            "growth": round(random.uniform(-5, 20), 1)
-        })
-    
+    """Get line-item revenue and quantities grouped by current category."""
+    now = datetime.now(STORE_TZ)
+    _, start = _period_bounds(period, now)
+    revenue = func.sum(BillItem.total)
+    rows = (await db.execute(
+        select(Category.name, Category.color, revenue, func.sum(BillItem.quantity))
+        .join(Bill, Bill.id == BillItem.bill_id)
+        .outerjoin(Product, and_(Product.id == BillItem.product_id, Product.store_id == Bill.store_id))
+        .outerjoin(Category, and_(Category.id == Product.category_id, Category.store_id == Bill.store_id))
+        .where(*_completed_sales(current_user.store_id, start, now))
+        .group_by(Category.id, Category.name, Category.color)
+        .order_by(revenue.desc())
+    )).all()
+    total = sum(row[2] for row in rows)
     return {
-        "period": period,
-        "total_revenue": total,
-        "categories": sorted(category_data, key=lambda x: x["revenue"], reverse=True)
+        "period": period, "data_source": "store", "total_revenue": round(total, 2),
+        "categories": [
+            {"name": name or "Uncategorized", "color": color or "#087b60", "revenue": round(amount, 2),
+             "percentage": round(amount / total * 100, 1) if total else 0, "products_sold": quantity}
+            for name, color, amount, quantity in rows
+        ],
     }
 
-
-# ═══════════════════════════════════════════════════════════════════
-# Customer Analytics
-# ═══════════════════════════════════════════════════════════════════
 
 @router.get("/customers/overview")
 async def get_customer_overview(
@@ -263,6 +290,7 @@ async def get_customer_overview(
     total_customers = random.randint(200, 500)
     
     return {
+        "data_source": "demo",
         "total_customers": total_customers,
         "new_this_month": random.randint(20, 50),
         "repeat_rate": round(random.uniform(60, 85), 1),
@@ -289,6 +317,7 @@ async def get_customer_retention(
     months = ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"]
     
     return {
+        "data_source": "demo",
         "monthly_retention": [
             {"month": m, "rate": round(random.uniform(70, 90), 1)} for m in months
         ],
@@ -308,24 +337,29 @@ async def get_customer_retention(
 
 @router.get("/inventory/health")
 async def get_inventory_health(
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
-    """Get inventory health metrics"""
-    total_products = random.randint(200, 500)
-    
+    """Report current stock and its value at purchase cost."""
+    rows = (await db.execute(
+        select(Product.current_stock, Product.min_stock_alert, Product.cost_price, Product.expiry_date)
+        .where(Product.store_id == current_user.store_id, Product.is_active.is_(True))
+    )).all()
+    counts = dict.fromkeys(("healthy", "low_stock", "out_of_stock", "expiring_soon"), 0)
+    today = datetime.now(STORE_TZ).date()
+    value = 0.0
+    for stock, minimum, cost, expiry in rows:
+        stock = max(stock or 0, 0)
+        value += stock * (cost or 0)
+        status = "out_of_stock" if stock == 0 else "low_stock" if stock <= (minimum or 0) else "healthy"
+        counts[status] += 1
+        if stock and expiry and today <= expiry.date() <= today + timedelta(days=30):
+            counts["expiring_soon"] += 1
     return {
-        "total_products": total_products,
-        "total_value": random.randint(500000, 1500000),
-        "health_score": random.randint(75, 95),
-        "status_breakdown": {
-            "healthy": int(total_products * 0.75),
-            "low_stock": random.randint(10, 30),
-            "out_of_stock": random.randint(2, 10),
-            "overstock": random.randint(5, 20),
-            "expiring_soon": random.randint(3, 15)
-        },
-        "turnover_rate": round(random.uniform(4, 8), 1),
-        "dead_stock_value": random.randint(10000, 50000)
+        "data_source": "store", "total_products": len(rows), "total_value": round(value, 2),
+        "health_score": round(counts["healthy"] / len(rows) * 100, 1) if rows else None,
+        "status_breakdown": counts,
+        "turnover_rate": None, "dead_stock_value": None,
     }
 
 
@@ -335,6 +369,7 @@ async def get_inventory_predictions(
 ):
     """Get AI-powered inventory predictions"""
     return {
+        "data_source": "demo",
         "reorder_suggestions": [
             {"product": "Basmati Rice 5kg", "current_stock": 15, "predicted_demand": 45, "reorder_qty": 30, "urgency": "high"},
             {"product": "Toor Dal 1kg", "current_stock": 8, "predicted_demand": 25, "reorder_qty": 20, "urgency": "high"},
@@ -380,6 +415,7 @@ async def get_profit_loss(
     net_profit = gross_profit - total_expenses
     
     return {
+        "data_source": "demo",
         "period": period,
         "revenue": revenue,
         "cost_of_goods_sold": cogs,
@@ -399,6 +435,7 @@ async def get_cashflow(
 ):
     """Get cash flow analytics"""
     return {
+        "data_source": "demo",
         "opening_balance": random.randint(100000, 300000),
         "inflows": {
             "cash_sales": random.randint(80000, 150000),
@@ -427,6 +464,7 @@ async def get_summary_report(
 ):
     """Get comprehensive summary report"""
     return {
+        "data_source": "demo",
         "period": period,
         "generated_at": datetime.utcnow().isoformat(),
         "sales": {

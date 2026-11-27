@@ -436,7 +436,8 @@
     "chooseDifferent": "Choose Different Photo",
     "addedToCart": "{{count}} items added to bill",
     "removeItem": "Remove item",
-    "reviewBeforeAdding": "Review and edit items before adding to your bill"
+    "reviewBeforeAdding": "Review and edit items before adding to your bill",
+    "demoWarning": "Demo data — Gemini API key not configured, these items are simulated"
   },
   "storeManager": {
     "title": "My Stores",

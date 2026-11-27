@@ -12,7 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # (kadaigpt.db) is never polluted with test rows — without this, unique
 # constraints (e.g. purchase_orders.order_number) collide on the second run.
 # Must be set before app.database/config are imported below.
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./kadaigpt_test.db")
+TEST_DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kadaigpt_test.db")
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///" + TEST_DB
+os.environ.pop("SUPABASE_DB_URL", None)
 
 from app.middleware.security import rate_limiter
 from app.database import init_db, engine
@@ -34,9 +36,8 @@ def _init_test_database():
     open fresh connections instead of reusing ones bound to a dead loop.
     """
     # Start each run from a clean file (see the DATABASE_URL override above).
-    test_db = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kadaigpt_test.db")
-    if os.path.exists(test_db):
-        os.remove(test_db)
+    if os.path.exists(TEST_DB):
+        os.remove(TEST_DB)
     asyncio.run(init_db())
     asyncio.run(engine.dispose())
 

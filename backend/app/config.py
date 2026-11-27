@@ -11,6 +11,7 @@ Supports deployment on:
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
+import secrets
 from typing import Optional
 import os
 
@@ -23,7 +24,7 @@ class Settings(BaseSettings):
     app_tagline: str = "AI-Powered Retail Intelligence for Bharat"
     app_env: str = "development"
     debug: bool = False
-    secret_key: str = "kadaigpt-dev-secret-key-CHANGE-IN-PRODUCTION"
+    secret_key: str = ""
     
     # Database
     database_url: str = "sqlite+aiosqlite:///./kadaigpt.db"
@@ -34,16 +35,13 @@ class Settings(BaseSettings):
     supabase_db_url: Optional[str] = None  # Direct PostgreSQL connection string
     
     # JWT Settings
-    jwt_secret_key: str = "kadaigpt-dev-jwt-key-CHANGE-IN-PRODUCTION"
+    jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 1440  # 24 hours
     refresh_token_expire_days: int = 30
     
     # Google AI (Gemini) for OCR & Predictions
     google_api_key: Optional[str] = None
-    
-    # Redis (optional - gracefully degrades without it)
-    redis_url: str = "redis://localhost:6379/0"
     
     # Printer Settings
     default_printer_name: str = "auto"
@@ -67,12 +65,19 @@ class Settings(BaseSettings):
     enable_multilingual: bool = True
     enable_predictive_analytics: bool = True
     enable_whatsapp_integration: bool = True
+
+    # Temporary demo OTP bypass for phone-based password reset (no SMS/DLT yet).
+    # The bypass runs ONLY when `enable_demo_otp` is true AND MSG91 SMS is NOT
+    # configured (`msg91_service.sms_enabled` false) — see routers/auth.py. It
+    # is disabled in production and requires an explicit development code.
+    enable_demo_otp: bool = True
+    demo_otp_code: str = ""
     
     # Evolution / WAHA API (self-hosted WhatsApp bridge)
     EVOLUTION_API_URL: Optional[str] = None
     EVOLUTION_API_KEY: Optional[str] = None
     EVOLUTION_INSTANCE_NAME: str = "kadaigpt"
-    WHATSAPP_VERIFY_TOKEN: str = "kadaigpt_verify_token"
+    WHATSAPP_VERIFY_TOKEN: str = ""
 
     # Official Meta WhatsApp Cloud API (free tier). Preferred when configured.
     # WHATSAPP_CLOUD_TOKEN        -> permanent access token from Meta
@@ -163,11 +168,6 @@ class Settings(BaseSettings):
         return url
 
 
-# Default placeholder secrets — the app MUST refuse to use these in production.
-_DEFAULT_SECRET_KEY = "kadaigpt-dev-secret-key-CHANGE-IN-PRODUCTION"
-_DEFAULT_JWT_SECRET_KEY = "kadaigpt-dev-jwt-key-CHANGE-IN-PRODUCTION"
-
-
 def _is_production(s: "Settings") -> bool:
     """Treat anything that isn't an explicit dev/test/local env as production.
 
@@ -190,13 +190,10 @@ def _validate_security(s: "Settings") -> None:
         return
 
     weak = []
-    if s.jwt_secret_key == _DEFAULT_JWT_SECRET_KEY or not s.jwt_secret_key:
+    if len(s.jwt_secret_key) < 32 or s.jwt_secret_key.startswith("kadaigpt-dev-"):
         weak.append("JWT_SECRET_KEY")
-    if s.secret_key == _DEFAULT_SECRET_KEY or not s.secret_key:
+    if len(s.secret_key) < 32 or s.secret_key.startswith("kadaigpt-dev-"):
         weak.append("SECRET_KEY")
-    # A 64-char random string is recommended; reject obviously short secrets too.
-    if s.jwt_secret_key and len(s.jwt_secret_key) < 32 and "JWT_SECRET_KEY" not in weak:
-        weak.append("JWT_SECRET_KEY (too short, need >=32 chars)")
 
     if weak:
         raise RuntimeError(
@@ -211,6 +208,9 @@ def get_settings() -> Settings:
     """Get cached settings instance"""
     s = Settings()
     _validate_security(s)
+    if not _is_production(s):
+        s.secret_key = s.secret_key or secrets.token_urlsafe(48)
+        s.jwt_secret_key = s.jwt_secret_key or secrets.token_urlsafe(48)
     return s
 
 

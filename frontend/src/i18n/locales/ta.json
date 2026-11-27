@@ -436,7 +436,8 @@
     "chooseDifferent": "வேறு புகைப்படத்தைத் தேர்வுசெய்",
     "addedToCart": "{{count}} பொருட்கள் பில்லில் சேர்க்கப்பட்டன",
     "removeItem": "பொருளை அகற்று",
-    "reviewBeforeAdding": "பில்லில் சேர்க்கும் முன் பொருட்களை சரிபார்த்து திருத்தவும்"
+    "reviewBeforeAdding": "பில்லில் சேர்க்கும் முன் பொருட்களை சரிபார்த்து திருத்தவும்",
+    "demoWarning": "Demo data — Gemini API key not configured, these items are simulated"
   },
   "storeManager": {
     "title": "எனது கடைகள்",

@@ -2,16 +2,64 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TrendingUp, ShoppingBag, Users, IndianRupee, ArrowUpRight, ArrowDownRight, Minus, Zap, BarChart3, PieChart, Loader2, Sparkles, Calendar, WifiOff } from 'lucide-react'
 import realDataService from '../services/realDataService'
+import api from '../services/api'
 import BusinessHealthCard from '../components/BusinessHealthCard'
 import PricePredictions from '../components/PricePredictions'
 import FloatingActionButton from '../components/FloatingActionButton'
-import api from '../services/api'
 
 
-export default function Analytics({ addToast, setCurrentPage }) {
+export default function Analytics({ addToast, userRole }) {
+    return userRole === 'inventory_manager' ? <InventoryAnalytics /> : <SalesAnalytics addToast={addToast} />
+}
+
+function InventoryAnalytics() {
+    const [report, setReport] = useState(null)
+    const [error, setError] = useState(false)
+    const [retry, setRetry] = useState(0)
+    useEffect(() => {
+        let active = true
+        Promise.all([api.getInventoryHealth(), api.getSlowMovingProducts()])
+            .then(([health, slow]) => { if (active) setReport({ health, slow }) })
+            .catch(() => { if (active) setError(true) })
+        return () => { active = false }
+    }, [retry])
+
+    if (error) return <div role="alert"><p>Inventory analytics are unavailable.</p>
+        <button className="btn btn-primary" onClick={() => { setError(false); setRetry(count => count + 1) }}>Retry</button>
+    </div>
+    if (!report) return <p role="status">Loading inventory analytics…</p>
+
+    const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
+    const { health, slow } = report
+    return (
+        <section className="inventory-report">
+            <h1>Inventory analytics</h1>
+            <dl className="inventory-metrics">
+                <div><dt>Active products</dt><dd>{health.total_products}</dd></div>
+                <div><dt>Stock value at cost</dt><dd>{currency.format(health.total_value)}</dd></div>
+                <div><dt>Low stock</dt><dd>{health.status_breakdown.low_stock}</dd></div>
+                <div><dt>Out of stock</dt><dd>{health.status_breakdown.out_of_stock}</dd></div>
+            </dl>
+            <div className="inventory-report-card">
+                <h2>Slow-moving stock</h2>
+                {slow.products.length ? (
+                    <ul>{slow.products.map((product, index) => (
+                        <li key={product.name + index}><strong>{product.name}</strong><span>
+                            {product.stock} in stock · {product.days_since_last_sale == null ? 'No recorded sale' : `Last sold ${product.days_since_last_sale} days ago`}
+                        </span></li>
+                    ))}</ul>
+                ) : <p>No stocked items have gone seven days without a sale.</p>}
+            </div>
+        </section>
+    )
+}
+
+function SalesAnalytics({ addToast }) {
   const { t } = useTranslation()
     const [period, setPeriod] = useState('week')
     const [loading, setLoading] = useState(true)
+    const [loadError, setLoadError] = useState(false)
+    const [retryCount, setRetryCount] = useState(0)
     const [analytics, setAnalytics] = useState({
         totalSales: 0,
         totalBills: 0,
@@ -21,32 +69,50 @@ export default function Analytics({ addToast, setCurrentPage }) {
         salesByDay: [],
         salesByHour: [],
         paymentBreakdown: { cash: 0, upi: 0, card: 0, credit: 0 },
-        predictions: { nextWeekSales: 0, peakDay: 'N/A', peakHour: 'N/A', suggestedRestock: [] }
+        predictions: { peakDay: 'N/A', peakHour: 'N/A', suggestedRestock: [] }
     })
     const [products, setProducts] = useState([])
 
     useEffect(() => {
-        loadAnalytics()
-    }, [period])
+        let active = true
 
-    const loadAnalytics = async () => {
-        setLoading(true)
-
-        try {
-            // Load all data from real APIs
-            const [analyticsData, productsData] = await Promise.all([
-                realDataService.getAnalytics(period),
-                realDataService.getProducts()
-            ])
-
-            setAnalytics(analyticsData)
-            setProducts(productsData)
-        } catch (error) {
-            console.error('Error loading analytics:', error)
-            addToast?.('Failed to load analytics data', 'error')
-        } finally {
-            setLoading(false)
+        async function loadAnalytics() {
+            setLoading(true)
+            setLoadError(false)
+            try {
+                const [analyticsData, productsData] = await Promise.all([
+                    realDataService.getAnalytics(period),
+                    realDataService.getProducts()
+                ])
+                if (active) {
+                    setAnalytics(analyticsData)
+                    setProducts(productsData)
+                }
+            } catch (error) {
+                console.error('Error loading analytics:', error)
+                if (active) setLoadError(true)
+            } finally {
+                if (active) setLoading(false)
+            }
         }
+
+        loadAnalytics()
+        return () => { active = false }
+    }, [period, retryCount])
+
+    if (loading) {
+        return <p role="status" aria-busy="true">Loading store analytics...</p>
+    }
+
+    if (loadError) {
+        return (
+            <div role="alert">
+                <p>Store analytics are unavailable. Check your connection and try again.</p>
+                <button type="button" onClick={() => setRetryCount(count => count + 1)}>
+                    Retry
+                </button>
+            </div>
+        )
     }
 
     // Calculate derived values
@@ -65,7 +131,7 @@ export default function Analytics({ addToast, setCurrentPage }) {
     const paymentData = analytics.paymentBreakdown || { cash: 0, upi: 0, card: 0, credit: 0 }
     const totalPayments = Object.values(paymentData).reduce((a, b) => a + (b || 0), 0) || 1
     const paymentCategories = Object.entries(paymentData)
-        .filter(([_, val]) => (val || 0) > 0)
+        .filter(([, val]) => (val || 0) > 0)
         .map(([name, val]) => ({
             name: name.charAt(0).toUpperCase() + name.slice(1),
             revenue: val || 0,
@@ -79,18 +145,20 @@ export default function Analytics({ addToast, setCurrentPage }) {
     const predictions = analytics.predictions || {}
     const topProducts = analytics.topProducts || []
 
+    // Deltas are shown only when they come from real data. Order count and avg
+    // order value have no previous-period values in the analytics payload, so
+    // their `change` is omitted (the badge is hidden) rather than invented.
     const kpis = [
         { label: t('analytics.totalRevenue', 'Total Revenue'), value: `₹${totalSales.toLocaleString()}`, change: salesChange, icon: IndianRupee, positive: salesChange >= 0 },
-        { label: t('analytics.totalOrders', 'Total Orders'), value: totalBills, change: Math.abs(salesChange * 0.7).toFixed(1), icon: ShoppingBag, positive: true },
-        { label: t('analytics.peakDay', 'Peak Day'), value: predictions.peakDay || 'N/A', change: 0, icon: Calendar, positive: true },
-        { label: t('analytics.avgOrderValue', 'Avg Order Value'), value: `₹${avgBillValue.toFixed(0)}`, change: 3.2, icon: TrendingUp, positive: true },
+        { label: t('analytics.totalOrders', 'Total Orders'), value: totalBills, icon: ShoppingBag },
+        { label: t('analytics.peakDay', 'Peak Day'), value: predictions.peakDay || 'N/A', icon: Calendar },
+        { label: t('analytics.avgOrderValue', 'Avg Order Value'), value: `₹${avgBillValue.toFixed(0)}`, icon: TrendingUp },
     ]
 
     const aiInsights = [
         { icon: '📈', title: 'Sales Trend', text: hasData ? `Your sales ${salesChange >= 0 ? 'increased' : 'decreased'} by ${Math.abs(salesChange).toFixed(1)}% compared to last period.` : 'Start making sales to see trends.' },
         { icon: '🎯', title: 'Best Seller', text: topProducts[0]?.name ? `${topProducts[0].name} is your top seller with ${topProducts[0].quantity || 0} units.` : 'No sales data yet.' },
         { icon: '⏰', title: 'Peak Hours', text: predictions.peakHour ? `Your peak sales hour is ${predictions.peakHour}. Staff up during this time!` : 'More sales needed for peak hour analysis.' },
-        { icon: '💰', title: 'Next Week Prediction', text: (predictions.nextWeekSales || 0) > 0 ? `AI predicts ₹${predictions.nextWeekSales.toLocaleString()} in sales next week.` : 'Need more data for predictions.' },
         { icon: '💡', title: 'Restock Alert', text: products.filter(p => (p.stock || 0) <= (p.minStock || 0)).length > 0 ? `${products.filter(p => (p.stock || 0) <= (p.minStock || 0)).length} products need restocking.` : 'All stock levels are healthy!' },
     ]
 
@@ -126,10 +194,12 @@ export default function Analytics({ addToast, setCurrentPage }) {
                             <span className="kpi-value">{kpi.value}</span>
                             <span className="kpi-label">{kpi.label}</span>
                         </div>
-                        <div className={`kpi-change ${kpi.positive ? 'positive' : 'negative'}`}>
-                            {kpi.positive ? <ArrowUpRight size={16} /> : <ArrowDownRight size={16} />}
-                            {kpi.change}%
-                        </div>
+                        {kpi.change != null && (
+                            <div className={`kpi-change ${kpi.positive ? 'positive' : 'negative'}`}>
+                                {kpi.positive ? <ArrowUpRight size={16} /> : <ArrowDownRight size={16} />}
+                                {kpi.change}%
+                            </div>
+                        )}
                     </div>
                 ))}
             </div>

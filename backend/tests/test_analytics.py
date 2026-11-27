@@ -67,9 +67,11 @@ class TestSalesAnalytics:
         
         assert "period" in data
         assert data["period"] == "month"
-        assert "current" in data
-        assert "previous" in data
-        assert "change" in data
+        assert data["data_source"] == "store"
+        assert data["total_sales"] == data["current"]["total_sales"] == 0
+        assert data["total_bills"] == data["current"]["total_bills"] == 0
+        assert data["previous"]["total_sales"] == 0
+        assert data["change"]["trend"] == "flat"
     
     def test_sales_overview_week_period(self, client, auth_headers):
         """Test sales overview with week period"""
@@ -102,8 +104,9 @@ class TestSalesAnalytics:
         
         assert "hourly_data" in data
         assert len(data["hourly_data"]) == 24
-        assert "peak_hour" in data
-        assert "total_sales" in data
+        assert data["peak_hour"] is None
+        assert data["total_sales"] == 0
+        assert data["data_source"] == "store"
     
     def test_sales_by_payment(self, client, auth_headers):
         """Test sales by payment method"""
@@ -121,6 +124,8 @@ class TestSalesAnalytics:
         methods = [p["method"] for p in data["breakdown"]]
         assert "Cash" in methods
         assert "UPI" in methods
+        assert data["total_sales"] == 0
+        assert all(item["amount"] == 0 for item in data["breakdown"])
 
 
 class TestProductAnalytics:
